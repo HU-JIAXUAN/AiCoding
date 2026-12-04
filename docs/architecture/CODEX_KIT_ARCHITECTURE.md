@@ -27,7 +27,7 @@ The C coding runtime entry is `C语言编程规范`, provided by the released Co
 
 The C kit uses canonical ASCII source ID `c-language-standard` and internal capability IDs `aicoding-c-language-*`; cross-Skill instructions and platform commands use runtime name `C语言编程规范`. C99 remains the language baseline and the existing project checker policy contract.
 
-The plugin also provides `aicoding-cs-file-header` for projects that adopt the C# source-header convention. The skill ships the file and EditorConfig templates and the Python CLI for generating and checking the public member index. AiCoding installs and refreshes it through the same Marketplace package.
+The plugin also provides `aicoding-cs-file-header` for projects that adopt the C# source-header convention. The skill ships the file and EditorConfig templates and the Python CLI for generating and checking the public member index. Its initializer can also add or update a managed C# rules block in the project’s `AGENTS.md`. AiCoding installs and refreshes it through the same Marketplace package.
 
 Standalone runtime exposure uses `%USERPROFILE%\.agents\skills` as the canonical root. `%USERPROFILE%\.codex\skills` is a compatibility root that must not retain a second registered copy after profile convergence. Profile migration may back up an unmanaged registered path only when explicitly requested, and records a rollback manifest under the user Codex backup area.
 

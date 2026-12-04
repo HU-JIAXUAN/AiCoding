@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **feat(skills)**: 更新 Codex-Skills 子模块至 `706c54f`，发布 C# 仓库初始化、EditorConfig 和 AGENTS.md 规则块维护。 / Refreshes the packaged C# Skill with repository initialization and managed AGENTS.md rules.
+
 - **feat(skills)**: 将 Codex-Skills 子模块更新至 `f280428`，通过 AiCoding Marketplace 分发 C# 文件头与公开成员索引 Skill，以及更新后的 C 命名规范。 / Pins the verified plugin with C# file headers and public member indexing, plus the updated C naming rules.
 
 - **feat(simulink)**: 将离散域直接数字设计写入工程规范，更新离散 PID 对比测试、独立 I/f 电流与频率给定和 MIT 支路采样，按功能归档 PMSM 源库、测试台及受保护模型并同步接口和参数文档。 / Documents direct digital design, updates the discrete PID, I/f and MIT models, and organizes the PMSM libraries and distribution artifacts.
