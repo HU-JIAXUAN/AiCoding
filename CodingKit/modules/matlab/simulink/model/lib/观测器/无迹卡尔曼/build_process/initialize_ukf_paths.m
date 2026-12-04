@@ -4,5 +4,5 @@ module=fileparts(fileparts(mfilename('fullpath')));lib=fileparts(fileparts(modul
 ekf=fullfile(lib,'观测器','扩展卡尔曼');plant=fullfile(lib,'永磁同步电机');
 addpath(fullfile(module,'src'),fullfile(module,'parameter'),fileparts(mfilename('fullpath')), ...
     fullfile(ekf,'src'),fullfile(ekf,'parameter'),fullfile(ekf,'waveform_analysis'), ...
-    fullfile(plant,'src'),fullfile(plant,'parameter'),fullfile(plant,'build_process'));
+    fullfile(plant,'src'),fullfile(plant,'src','无感估计'),fullfile(plant,'parameter'),fullfile(plant,'build_process'));
 end

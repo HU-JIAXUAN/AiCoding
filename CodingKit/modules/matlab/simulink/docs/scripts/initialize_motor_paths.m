@@ -13,6 +13,7 @@ for k=1:numel(sourceFolders)
     end
     addpath(sourceFolders{k},fullfile(module,'parameter'),fullfile(module,'build_process'));
 end
+addpath(fullfile(modelRoot,'lib','永磁同步电机','src','无感估计'));
 assemblies={'experiment','mtpa_fw','observer_compare'};
 for k=1:numel(assemblies)
     module=fullfile(modelRoot,'app_models','Sensor',assemblies{k});

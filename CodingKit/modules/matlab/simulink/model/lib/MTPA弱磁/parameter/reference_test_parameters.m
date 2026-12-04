@@ -1,5 +1,6 @@
 function cfg = reference_test_parameters()
 %REFERENCE_TEST_PARAMETERS Finite repeatable component and motor scenarios.
+cfg.Ts=100e-6;             % s, standalone allocator sample interval
 cfg.Duration=0.25;
 cfg.VoltageDemandTime=0.02; % s, uniform input event
 cfg.Enable=1;

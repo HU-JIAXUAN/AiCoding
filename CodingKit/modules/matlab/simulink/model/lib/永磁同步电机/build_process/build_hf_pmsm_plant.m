@@ -2,10 +2,11 @@ function build_hf_pmsm_plant()
 %BUILD_HF_PMSM_PLANT Build the nonlinear physical PMSM library and pulse bench.
 assert(strcmp(version('-release'),'2026b'));gate=library.settingsLookup();assert(gate.gatePass);
 module=fileparts(fileparts(mfilename('fullpath')));
-addpath(fullfile(module,'src'),fullfile(module,'parameter'),fileparts(mfilename('fullpath')));
+modelDir=fullfile(module,'src','高频注入');
+addpath(modelDir,fullfile(module,'parameter'),fileparts(mfilename('fullpath')));
 model='PMSMHighFrequencyPlant';test='PMSMHighFrequencyPlantTest';
 assert(~bdIsLoaded(model) && ~bdIsLoaded(test));
-assert(~isfile(fullfile(module,'src',[model,'.slx'])) && ~isfile(fullfile(module,'src',[test,'.slx'])), ...
+assert(~isfile(fullfile(modelDir,[model,'.slx'])) && ~isfile(fullfile(modelDir,[test,'.slx'])), ...
     'Build in an isolated copy when source models already exist.');
 new_system(model,'Library');open_system(model);
 result=edit(model,'root',{struct('op','create_subsystem','name','HFPMSM','ref','core', ...
@@ -20,10 +21,10 @@ result=edit(model,scope,operations,false,'full');ports=struct();names=[inputs,ou
 for k=1:numel(names),ports.(names{k})=id(result,names{k});end
 path=Simulink.ID.getFullName([model,':',extractAfter(ports.Dynamics,'blk_')]);
 configuration=get_param(path,'MATLABFunctionConfiguration');
-configuration.FunctionScript=fileread(fullfile(module,'src','pmsm_hf_dynamics.m'));
+configuration.FunctionScript=fileread(fullfile(modelDir,'pmsm_hf_dynamics.m'));
 path=Simulink.ID.getFullName([model,':',extractAfter(ports.Measurements,'blk_')]);
 configuration=get_param(path,'MATLABFunctionConfiguration');
-configuration.FunctionScript=fileread(fullfile(module,'src','pmsm_hf_output.m'));
+configuration.FunctionScript=fileread(fullfile(modelDir,'pmsm_hf_output.m'));
 disp(model_read(model,scope,'0'));
 operations={b('Mux','VoltageAB',struct('Inputs','2')),b('Constant','Settings',struct('Value','cfg.Settings')), ...
     b('Integrator','PhysicalStates',struct('InitialCondition','cfg.InitialState')), ...
@@ -43,10 +44,10 @@ edit(model,scope,operations,true,'incremental');
 edit(model,'root',{struct('op','configure','target',scope,'params',struct('Mask','on', ...
     'MaskVariables','cfg=@1;','MaskStyleString','edit','MaskPromptString','PMSM physical configuration', ...
     'MaskValueString','hfPlantCfg','Position','[200 100 540 420]'))},false,'incremental');
-save_system(model,fullfile(module,'src',[model,'.slx']));
+save_system(model,fullfile(modelDir,[model,'.slx']));
 
 new_system(test);open_system(test);initialize_hf_plant_test(test);
-callback=['addpath(fullfile(fileparts(get_param(bdroot,''FileName'')),''..'',''build_process''));initialize_hf_plant_test(bdroot);'];
+callback=['addpath(fullfile(fileparts(get_param(bdroot,''FileName'')),''..'',''..'',''build_process''));initialize_hf_plant_test(bdroot);'];
 operations={struct('op','configure','target',['config:',test],'params',struct('Solver','ode4', ...
     'SolverType','Fixed-step','FixedStep','hfPlantTestCfg.PlantStep','StopTime','hfPlantTestCfg.Duration', ...
     'ReturnWorkspaceOutputs','on','PostLoadFcn',callback)), ...
@@ -76,7 +77,7 @@ for group=1:size(groups,1)
         b('Scope',name,struct('NumInputPorts','1')),c(['#',mux,'.y1'],['#',name,'.u1'])}];
     for k=1:numel(channels),operations{end+1}=c(sprintf('#Outputs.y%d',channels(k)),sprintf('#%s.u%d',mux,k));end
 end
-edit(test,'root',operations,true,'full');save_system(test,fullfile(module,'src',[test,'.slx']));
+edit(test,'root',operations,true,'full');save_system(test,fullfile(modelDir,[test,'.slx']));
 end
 function operation=b(type,name,parameters)
 operation=struct('op','add_block','type',type,'name',name,'ref',name,'params',parameters);

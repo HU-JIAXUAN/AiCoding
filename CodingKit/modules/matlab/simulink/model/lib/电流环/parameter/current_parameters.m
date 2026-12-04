@@ -1,7 +1,7 @@
 function cfg = current_parameters(motor)
 %CURRENT_PARAMETERS PI design fixture: pole cancellation at 500 Hz.
 if nargin == 0, motor = pmsm_parameters(); end
-cfg.Ts = 1e-4;
+cfg.Ts = 50e-6;
 cfg.BandwidthHz = 500;
 cfg.Kpd = motor.Ld*2*pi*cfg.BandwidthHz;
 cfg.Kpq = motor.Lq*2*pi*cfg.BandwidthHz;

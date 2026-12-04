@@ -4,7 +4,7 @@ assert(strcmp(version('-release'),'2026b'));gate=library.settingsLookup();assert
 module=fileparts(fileparts(mfilename('fullpath')));lib=fileparts(fileparts(module));
 addpath(fullfile(module,'src'),fullfile(module,'parameter'),fileparts(mfilename('fullpath')), ...
     fullfile(lib,'相位跟踪','src'),fullfile(lib,'相位跟踪','parameter'), ...
-    fullfile(lib,'永磁同步电机','src'),fullfile(lib,'永磁同步电机','parameter'),fullfile(lib,'math','src'));
+    fullfile(lib,'永磁同步电机','src','高频注入'),fullfile(lib,'永磁同步电机','parameter'),fullfile(lib,'math','src'));
 load_system('AngleTracking');load_system('PMSMHighFrequencyPlant');load_system('ClarkePark');
 model='HighFrequencyObserver';test='HFIAxisTest';
 assert(~bdIsLoaded(model) && ~bdIsLoaded(test));

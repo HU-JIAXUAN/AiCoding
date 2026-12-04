@@ -15,6 +15,7 @@ open_system('SensorlessIF')
 ```matlab
 p = if_app_parameters();
 p.experimentCfg.Frequency = 20;
+p.openLoopCfg.RunAmplitude = 2.5;
 r = run_if_app_case(p);
 plot(r.time,r.trace(:,r.columns.speed_mechanical));
 xlabel('Time (s)'); ylabel('Mechanical speed (rad/s)');
@@ -27,4 +28,6 @@ addpath(fullfile(pwd,'model','app_models','Sensorless','sensorless_if','waveform
 run_if_app_validation()
 ```
 
-若需从 M 重建，先关闭本 App，再执行 `build_if_app()`；会重写本 App 的 SLX，不需要重建其他组件。
+电流幅值和带符号电频率也可以独立随时间变化。用 `s = open_loop_app_stimulus(p)` 生成默认工况，编辑 `s.signals.values` 的第 6 列和第 1 列，再调用 `run_if_app_case(p,s)`。
+
+若需从 M 重建，先关闭本 App，再用 `build_if_app(outputFolder)` 输出到一个未放置 `SensorlessIF.slx` 的目录。构建读取当前源模型保存的活动配置，输出 `src/SensorlessIF.slx` 和 `build_process/model_diagram.png`。

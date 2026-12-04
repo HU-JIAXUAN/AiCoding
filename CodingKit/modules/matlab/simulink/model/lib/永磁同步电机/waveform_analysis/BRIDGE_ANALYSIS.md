@@ -2,7 +2,7 @@
 
 | 字段 | 记录（路径相对于模块目录） |
 |---|---|
-| 模型文件 | `src/PMSMBridgePlant.slx`、`src/PMSMBridgePlantTest.slx` |
+| 模型文件 | `src/桥与电机/PMSMBridgePlant.slx`、`src/桥与电机/PMSMBridgePlantTest.slx` |
 | 参数文件 | `parameter/pmsm_bridge_parameters.m`、`parameter/bridge_test_parameters.m` |
 | 采样周期 | 默认对象与记录5μs；half_step为2.5μs |
 | 求解器/步长 | FixedStepDiscrete；电气后向Euler、机械前向Euler，默认5e-6s |

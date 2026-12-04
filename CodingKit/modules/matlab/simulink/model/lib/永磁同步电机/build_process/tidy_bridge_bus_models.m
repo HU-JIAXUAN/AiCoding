@@ -6,7 +6,7 @@ if bdIsLoaded(test)
     assert(strcmp(get_param(test,'Dirty'),'off') && strcmp(get_param(test,'Open'),'off'));
     close_system(test,0);
 end
-load_system(fullfile(module,'src',[model,'.slx']));
+load_system(fullfile(module,'src','桥与电机',[model,'.slx']));
 assert(strcmp(get_param(model,'Dirty'),'off') && strcmp(get_param(model,'Open'),'off'));
 disp(model_read(model,'root','0'));
 result=model_edit(model,'root',jsonencode({struct('op','configure','target',['config:',model], ...
@@ -24,8 +24,8 @@ result=model_edit(model,scope,jsonencode(ops),'full');assert(contains(string(res
 check=model_check(model,scope,'["all"]');assert(~contains(string(check),'severity: error'));
 result=model_edit(model,'root',jsonencode({struct('op','configure','target',['config:',model], ...
     'params',struct('Lock','on'))}),'incremental');assert(contains(string(result),'status: ok'));
-save_system(model,fullfile(module,'src',[model,'.slx']));close_system(model,0);
-load_system(fullfile(module,'src',[test,'.slx']));
+save_system(model,fullfile(module,'src','桥与电机',[model,'.slx']));close_system(model,0);
+load_system(fullfile(module,'src','桥与电机',[test,'.slx']));
 assert(strcmp(get_param(test,'Dirty'),'off') && strcmp(get_param(test,'Open'),'off'));
 disp(model_read(test,'root','0'));
 shortNames={'MechanicalSpeedScopeChannels','SpeedChannels'; ...
@@ -40,6 +40,6 @@ for k=1:size(shortNames,1)
 end
 result=model_edit(test,'root',jsonencode(ops),'full');assert(contains(string(result),'status: ok'));
 check=model_check(test,'root','["all"]');assert(~contains(string(check),'severity: error'));
-save_system(test,fullfile(module,'src',[test,'.slx']));close_system(test,0);
+save_system(test,fullfile(module,'src','桥与电机',[test,'.slx']));close_system(test,0);
 if bdIsLoaded(model),close_system(model,0);end
 end

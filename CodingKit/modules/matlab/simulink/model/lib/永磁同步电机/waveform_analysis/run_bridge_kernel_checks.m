@@ -1,7 +1,7 @@
 function report=run_bridge_kernel_checks()
 %RUN_BRIDGE_KERNEL_CHECKS Independent circuit, recurrence and energy checks.
 module=fileparts(fileparts(mfilename('fullpath')));
-addpath(fullfile(module,'src'),fullfile(module,'parameter'));
+addpath(fullfile(module,'src','桥与电机'),fullfile(module,'parameter'));
 rows={};base=pmsm_bridge_parameters();base.MechanicalEnabled=0;
 base.Id0=1;base.Iq0=3;base.Position0=0.2;base=refresh_pmsm_bridge_parameters(base);
 duty=[0.65;0.4;0.45];state=base.State0;angle=base.PolePairs*state(4);

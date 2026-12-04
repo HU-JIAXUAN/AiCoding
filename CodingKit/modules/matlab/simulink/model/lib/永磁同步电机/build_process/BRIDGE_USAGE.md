@@ -25,7 +25,7 @@ r = run_bridge_case(p);        % 自动刷新Vector与State0
 
 修改默认物理值用[pmsm_bridge_parameters.m](../parameter/pmsm_bridge_parameters.m)，修改默认验证实例用[bridge_test_parameters.m](../parameter/bridge_test_parameters.m)。手工更新模型工作区时，先执行refresh_pmsm_bridge_parameters；不要只改Rs而保留旧Vector。
 
-界面运行：只打开src中的PMSMBridgePlantTest.slx，加载回调会初始化。改M文件后执行initialize_bridge_test('PMSMBridgePlantTest')再点击Run。查看库的内部连接可使用Mask的Look Under Mask；Step和Measure的可读源文件在src中。
+界面运行：只打开`src/桥与电机/PMSMBridgePlantTest.slx`，加载回调会初始化。改M文件后执行initialize_bridge_test('PMSMBridgePlantTest')再点击Run。查看库的内部连接可使用Mask的Look Under Mask；Step和Measure的可读源文件位于 `src/桥与电机/`。
 
 完整验证入口run_bridge_validation()会覆盖本模块bridge_results.mat、bridge_metrics.json和三组图；run_bridge_kernel_checks()保存独立物理核对。重建使用build_pmsm_bridge_plant()，已有目标SLX时拒绝覆盖，须在独立副本重建。
 

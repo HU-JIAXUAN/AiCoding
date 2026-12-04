@@ -7,7 +7,7 @@
   "library_files_covered": 29,
   "protected_models": 44,
   "original_library_exports": 47,
-  "outputs_compared": 340,
+  "outputs_compared": 336,
   "max_absolute_error": 5.684341886080801e-13,
   "tolerance": "1e-11 + 1e-9*abs(reference), identical sample timestamps and classes",
   "unpackaged_subsystems": [
@@ -3625,24 +3625,29 @@
       "workspace_defaults": {
         "Kaw": 20,
         "Kd": 0,
-        "Ki": 8,
-        "Kp": 1.2,
-        "Tf": 0.01,
+        "Ki": 9.274193548387137,
+        "Kp": 1.2580645161290402,
+        "Tf": 0.009999999999999997,
         "Ts": 0.001,
         "UMax": 1,
         "UMin": -1,
         "X0": 0,
         "pidCfg": {
-          "Kp": 1.2,
-          "Ki": 8,
-          "Kd": 0,
-          "Tf": 0.01,
           "Ts": 0.001,
+          "PlantPole": 0.9876,
+          "PlantInputGain": 0.012399999999999967,
+          "TargetPoles": [
+            0.995,
+            0.977
+          ],
+          "Kp": 1.2580645161290402,
+          "Ki": 9.274193548387137,
+          "Tf": 0.009999999999999997,
+          "Kd": 0,
           "UMin": -1,
           "UMax": 1,
           "X0": 0,
           "Kaw": 20,
-          "PlantTau": 0.08,
           "ClosedLoop": 1
         }
       },
@@ -3659,85 +3664,27 @@
         "RelTol": "0.001",
         "AbsTol": "auto"
       },
-      "inputs": [
-        {
-          "port": 1,
-          "name": "e",
-          "data_type": "double",
-          "dimensions": "1",
-          "sample_time": "[0.001,0]"
-        },
-        {
-          "port": 2,
-          "name": "enable",
-          "data_type": "boolean",
-          "dimensions": "1",
-          "sample_time": "[0.001,0]"
-        },
-        {
-          "port": 3,
-          "name": "reset",
-          "data_type": "boolean",
-          "dimensions": "1",
-          "sample_time": "[0.001,0]"
-        }
-      ],
-      "outputs": [
-        {
-          "port": 1,
-          "name": "u",
-          "data_type": "double",
-          "dimensions": "1",
-          "sample_time": "[0.001,0]"
-        },
-        {
-          "port": 2,
-          "name": "u_unsat",
-          "data_type": "double",
-          "dimensions": "1",
-          "sample_time": "[0.001,0]"
-        },
-        {
-          "port": 3,
-          "name": "saturated",
-          "data_type": "boolean",
-          "dimensions": "1",
-          "sample_time": "[0.001,0]"
-        },
-        {
-          "port": 4,
-          "name": "x_i",
-          "data_type": "double",
-          "dimensions": "1",
-          "sample_time": "[0.001,0]"
-        },
-        {
-          "port": 5,
-          "name": "x_d",
-          "data_type": "double",
-          "dimensions": "1",
-          "sample_time": "[0.001,0]"
-        }
-      ],
-      "samples": [
-        401,
-        401,
-        401,
-        401,
-        401
-      ],
-      "max_error_by_output": [
-        0,
-        0,
-        0,
-        0,
-        0
-      ],
+      "inputs": {
+        "port": 1,
+        "name": "err",
+        "data_type": "double",
+        "dimensions": "1",
+        "sample_time": "Ts"
+      },
+      "outputs": {
+        "port": 1,
+        "name": "u",
+        "data_type": "double",
+        "dimensions": "1",
+        "sample_time": "[0.001,0]"
+      },
+      "samples": 401,
+      "max_error_by_output": 0,
       "max_error": 0,
       "editable_wrapper_on_path": false,
       "artifact": "model/lib/离散并联PID/src/DiscretePIDProtected.slxp",
-      "source_sha256": "1dc291274114796b1de54b5309e1866d5478ab77837f753bd07160f2a1a3f2b4",
-      "artifact_sha256": "4b198037077b5d3c19f162723b8a068449de1f00ffc7836098e41d5ba53b0b81"
+      "source_sha256": "7aaf5acd4483f159ba57751a356920a253dc8c52df671f16cf646cec67a36f09",
+      "artifact_sha256": "742f80d21a3c420ff775c9a58b900176b207de299229d561dbb3ce8235624f6e"
     },
     {
       "status": "passed",
@@ -6714,7 +6661,7 @@
       "fixed_model_arguments": "openLoopCfg",
       "workspace_defaults": {
         "openLoopCfg": {
-          "Ts": 6.25e-05,
+          "Ts": 0.00005,
           "Kind": 1,
           "MaximumFrequency": 80,
           "FrequencySlew": 40,
@@ -6732,21 +6679,21 @@
           "VoltageFraction": 0.5542562584220407,
           "CurrentTrip": 12,
           "Theta0": 0,
-          "ObserveTicks": 800,
-          "ObserveTimeoutTicks": 8000,
-          "AlignTicks": 4000,
-          "AlignRampTicks": 1600,
+          "ObserveTicks": 1000,
+          "ObserveTimeoutTicks": 10000,
+          "AlignTicks": 5000,
+          "AlignRampTicks": 2000,
           "Vector": [
-            6.25e-05,
+            0.00005,
             1,
             80,
             40,
-            800,
+            1000,
             0.25,
             0.2,
-            8000,
-            4000,
-            1600,
+            10000,
+            5000,
+            2000,
             2,
             3,
             40,
@@ -6774,7 +6721,7 @@
         "UpdateModelReferenceTargets": "IfOutOfDate",
         "StartTime": "0",
         "StopTime": "0.40000000000000002",
-        "FixedStep": "6.2500000000000001e-05",
+        "FixedStep": "5.0000000000000002e-05",
         "InitialStep": "auto",
         "MinStep": "auto",
         "MaxStep": "auto",
@@ -6831,67 +6778,67 @@
           "name": "theta",
           "data_type": "double",
           "dimensions": "[1 1]",
-          "sample_time": "[6.2500000000000001e-05,0]"
+          "sample_time": "[5.0000000000000002e-05,0]"
         },
         {
           "port": 2,
           "name": "frequency",
           "data_type": "double",
           "dimensions": "[1 1]",
-          "sample_time": "[6.2500000000000001e-05,0]"
+          "sample_time": "[5.0000000000000002e-05,0]"
         },
         {
           "port": 3,
           "name": "amplitude",
           "data_type": "double",
           "dimensions": "[1 1]",
-          "sample_time": "[6.2500000000000001e-05,0]"
+          "sample_time": "[5.0000000000000002e-05,0]"
         },
         {
           "port": 4,
           "name": "pwm_enable",
           "data_type": "double",
           "dimensions": "[1 1]",
-          "sample_time": "[6.2500000000000001e-05,0]"
+          "sample_time": "[5.0000000000000002e-05,0]"
         },
         {
           "port": 5,
           "name": "stage",
           "data_type": "double",
           "dimensions": "[1 1]",
-          "sample_time": "[6.2500000000000001e-05,0]"
+          "sample_time": "[5.0000000000000002e-05,0]"
         },
         {
           "port": 6,
           "name": "fault",
           "data_type": "double",
           "dimensions": "[1 1]",
-          "sample_time": "[6.2500000000000001e-05,0]"
+          "sample_time": "[5.0000000000000002e-05,0]"
         },
         {
           "port": 7,
           "name": "elapsed",
           "data_type": "double",
           "dimensions": "[1 1]",
-          "sample_time": "[6.2500000000000001e-05,0]"
+          "sample_time": "[5.0000000000000002e-05,0]"
         },
         {
           "port": 8,
           "name": "voltage_limited",
           "data_type": "double",
           "dimensions": "[1 1]",
-          "sample_time": "[6.2500000000000001e-05,0]"
+          "sample_time": "[5.0000000000000002e-05,0]"
         }
       ],
       "samples": [
-        6401,
-        6401,
-        6401,
-        6401,
-        6401,
-        6401,
-        6401,
-        6401
+        8001,
+        8001,
+        8001,
+        8001,
+        8001,
+        8001,
+        8001,
+        8001
       ],
       "max_error_by_output": [
         0,
@@ -6907,19 +6854,19 @@
       "editable_wrapper_on_path": false,
       "artifact": "model/lib/无感启动/src/OpenLoopDriveProtected.slxp",
       "source_sha256": "e6931e24133b68f7013e958d5d0f8b9c62dd5f3ccb0b140ec1d8d8ef88559e1e",
-      "artifact_sha256": "7064a478470c67214c292f7aa7f9b29bd6a6ed9b9e8b8d00eefba0055b0bdb2a"
+      "artifact_sha256": "1374b31a3d585d92f2093d1ff09201cce2775c1b3c89e4f1b6224b1b498e3ec0"
     },
     {
       "status": "passed",
       "name": "PMSMBridgeBusPlantProtected",
-      "source": "model/lib/永磁同步电机/src/PMSMBridgeBusPlant.slx",
+      "source": "model/lib/永磁同步电机/src/桥与电机/PMSMBridgeBusPlant.slx",
       "block": "PMSMBridgeBusPlant/BridgeBusMotor",
       "mode": "Simulation",
       "matlab_release": "2026b",
       "platform": "win64",
       "fixture": {
         "model": "PMSMBridgeBusPlantTest",
-        "file": "model/lib/永磁同步电机/src/PMSMBridgeBusPlantTest.slx",
+        "file": "model/lib/永磁同步电机/src/桥与电机/PMSMBridgeBusPlantTest.slx",
         "block": "PMSMBridgeBusPlantTest/Plant",
         "sid": "PMSMBridgeBusPlantTest:23",
         "depth": 1,
@@ -7220,21 +7167,21 @@
       ],
       "max_error": 0,
       "editable_wrapper_on_path": false,
-      "artifact": "model/lib/永磁同步电机/src/PMSMBridgeBusPlantProtected.slxp",
+      "artifact": "model/lib/永磁同步电机/src/桥与电机/PMSMBridgeBusPlantProtected.slxp",
       "source_sha256": "cb31ea5cadc5aa9ba62831a704f59d974daf64ac272fd47f81fe71444aacdc78",
       "artifact_sha256": "f39bbe9ed42e7b073d629e478b329f1d1b39205862318a545dda91348258e8e9"
     },
     {
       "status": "passed",
       "name": "PMSMBridgePlantProtected",
-      "source": "model/lib/永磁同步电机/src/PMSMBridgePlant.slx",
+      "source": "model/lib/永磁同步电机/src/桥与电机/PMSMBridgePlant.slx",
       "block": "PMSMBridgePlant/BridgeMotor",
       "mode": "Simulation",
       "matlab_release": "2026b",
       "platform": "win64",
       "fixture": {
         "model": "PMSMBridgePlantTest",
-        "file": "model/lib/永磁同步电机/src/PMSMBridgePlantTest.slx",
+        "file": "model/lib/永磁同步电机/src/桥与电机/PMSMBridgePlantTest.slx",
         "block": "PMSMBridgePlantTest/Plant",
         "sid": "PMSMBridgePlantTest:4",
         "depth": 1,
@@ -7528,21 +7475,21 @@
       ],
       "max_error": 0,
       "editable_wrapper_on_path": false,
-      "artifact": "model/lib/永磁同步电机/src/PMSMBridgePlantProtected.slxp",
+      "artifact": "model/lib/永磁同步电机/src/桥与电机/PMSMBridgePlantProtected.slxp",
       "source_sha256": "d32beb34c3c35ad139da27704b6f173d2a475e94622ffa233145f89200999786",
       "artifact_sha256": "00dcbfc9756b8f528c818d375b79e37567673d39a4c9c689df5e5ac0057d6cd7"
     },
     {
       "status": "passed",
       "name": "PMSMHighFrequencyPlantProtected",
-      "source": "model/lib/永磁同步电机/src/PMSMHighFrequencyPlant.slx",
+      "source": "model/lib/永磁同步电机/src/高频注入/PMSMHighFrequencyPlant.slx",
       "block": "PMSMHighFrequencyPlant/HFPMSM",
       "mode": "Simulation",
       "matlab_release": "2026b",
       "platform": "win64",
       "fixture": {
         "model": "PMSMHighFrequencyPlantTest",
-        "file": "model/lib/永磁同步电机/src/PMSMHighFrequencyPlantTest.slx",
+        "file": "model/lib/永磁同步电机/src/高频注入/PMSMHighFrequencyPlantTest.slx",
         "block": "PMSMHighFrequencyPlantTest/Plant",
         "sid": "PMSMHighFrequencyPlantTest:3",
         "depth": 1,
@@ -7769,7 +7716,7 @@
       ],
       "max_error": 0,
       "editable_wrapper_on_path": false,
-      "artifact": "model/lib/永磁同步电机/src/PMSMHighFrequencyPlantProtected.slxp",
+      "artifact": "model/lib/永磁同步电机/src/高频注入/PMSMHighFrequencyPlantProtected.slxp",
       "source_sha256": "153becfe7e458d30fcd3ab2a9e38b3d2f85d313e3385e281b762c1bc05c16647",
       "artifact_sha256": "cd2574d5148cec7ba4eb92e0f2660b687775e986f16a9cc5acc6a093d9b5f8d2"
     },

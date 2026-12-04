@@ -2,14 +2,14 @@
 
 | 字段 | 值 |
 |---|---|
-| 模型文件 | src/PMSMHighFrequencyPlant.slx；src/PMSMHighFrequencyPlantTest.slx |
+| 模型文件 | src/高频注入/PMSMHighFrequencyPlant.slx；src/高频注入/PMSMHighFrequencyPlantTest.slx |
 | 参数文件 | parameter/pmsm_hf_parameters.m；parameter/hf_plant_test_parameters.m |
 | 采样周期 | 电压与输出50 μs；连续物理状态由求解器积分 |
 | 求解器/步长 | ode4，固定2.5 μs |
 | 工况 | 14项物理对象MIL；另有51个电流工作点的磁链Jacobian/电压平衡检查 |
 | 数据文件 | waveform_analysis/hf_results.mat；waveform_analysis/hf_metrics.json；waveform_analysis/hf_verification.json |
 
-R2026b中隔离候选14项检查通过后，模型、数据和波形按SHA256迁入正式目录。正式路径已核对内嵌Dynamics与src/pmsm_hf_dynamics.m一致，并重新运行默认工况及全部14项。每项保存实际电机参数、工况、输入、13列trace和指标。
+R2026b中隔离候选14项检查通过后，模型、数据和波形按SHA256迁入正式目录。正式路径已核对内嵌Dynamics与src/高频注入/pmsm_hf_dynamics.m一致，并重新运行默认工况及全部14项。每项保存实际电机参数、工况、输入、13列trace和指标。
 
 ## 检查内容与结果
 

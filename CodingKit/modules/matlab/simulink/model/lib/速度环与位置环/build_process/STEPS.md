@@ -1,12 +1,12 @@
 # 速度 PI 与位置 P：搭建步骤
 
-位置P把位置误差变为速度，叠加速度前馈后统一限速并限制速度斜率。速度PI复用原DiscretePID/Controller，Kd=0，输出q轴电流请求。整定基线为id=0的刚性单惯量。
+位置P把位置误差变为速度，叠加速度前馈后统一限速并限制速度斜率。速度 PI 由 `Speed` 内的 `SpeedPI` 实现，输出 q 轴电流请求。整定基线为id=0的刚性单惯量。
 
 1. Position 中计算 reference−position，乘PositionKp，再加speed_feedforward。
 
 2. Saturation统一限制±SpeedLimit，然后RateLimiter限制上升/下降速度斜率。它不是完整jerk受限位置轨迹。
 
-3. Speed误差接已有DiscretePID/Controller，掩码绑定motionCfg的Kp、Ki、Ts、Kaw；Kd=0，UMin/UMax=±CurrentLimit，X0=0。
+3. Speed 误差接本地 `SpeedPI`，使用 `motionCfg` 的 `Kp`、`Ki`、`Ts`、`Kaw`、`CurrentLimit`，积分初值为零。
 
 4. Kt=1.5·p·Flux；使用自然频率20rad/s和阻尼0.9整定刚性速度环。Kp单位A/(rad/s)，Ki单位A/rad。
 

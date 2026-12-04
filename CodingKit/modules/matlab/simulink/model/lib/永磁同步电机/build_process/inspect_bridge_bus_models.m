@@ -2,7 +2,7 @@ function report=inspect_bridge_bus_models()
 %INSPECT_BRIDGE_BUS_MODELS Verify native sources, wiring, scopes and exports.
 module=fileparts(fileparts(mfilename('fullpath')));
 model='PMSMBridgeBusPlant';test='PMSMBridgeBusPlantTest';
-load_system(fullfile(module,'src',[model,'.slx']));load_system(fullfile(module,'src',[test,'.slx']));
+load_system(fullfile(module,'src','桥与电机',[model,'.slx']));load_system(fullfile(module,'src','桥与电机',[test,'.slx']));
 assert(strcmp(get_param(model,'BlockDiagramType'),'library'));
 export=find_system(model,'SearchDepth',1,'Name','BridgeBusMotor');assert(isscalar(export));
 ports=get_param(export{1},'PortHandles');assert(numel(ports.Inport)==4 && numel(ports.Outport)==16);

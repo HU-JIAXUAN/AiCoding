@@ -21,7 +21,7 @@ pwsh -NoProfile -File ".\docs\scripts\clear_sensorless_build_cache.ps1"
 
 | 入口 | 用途 |
 |---|---|
-| [DiscretePID 验证脚本](../../model/lib/离散并联PID/waveform_analysis/run_discrete_pid_validation.m) | 运行 12 个工况、检查断言、保存数据与波形 |
+| [DiscretePID 验证脚本](../../model/lib/离散并联PID/waveform_analysis/run_discrete_pid_validation.m) | 运行 9 个单输入 PID 工况并保存采样数据与指标 |
 | [DiscretePID 初始化](../../model/lib/离散并联PID/build_process/initialize_discrete_pid_test.m) | 设置测试模型工作区默认值与输入 |
 | [操作教程](../../model/lib/离散并联PID/build_process/USAGE.md) | 界面运行、调参、构造输入与观察 Scope |
 | [Math 验证脚本](../../model/lib/math/waveform_analysis/run_clarke_park_validation.m) | 运行 13 个变换工况，保存解析对照、零序与往返数据 |

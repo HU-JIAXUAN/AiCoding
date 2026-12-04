@@ -16,9 +16,9 @@
 
 ## 输入信号
 
-[pmsm_sensorless_step.m](../src/pmsm_sensorless_step.m)输入x(4)、u(2)、p(4)。x依次为iα/A、iβ/A、ωe/(电角rad/s)、θe/电角rad；u为实际作用uα/uβ，单位V；p依次为Ts、Rs、L、Flux。当前电压用于[kTs,(k+1)Ts)的下一拍预测。
+[pmsm_sensorless_step.m](../src/无感估计/pmsm_sensorless_step.m)输入x(4)、u(2)、p(4)。x依次为iα/A、iβ/A、ωe/(电角rad/s)、θe/电角rad；u为实际作用uα/uβ，单位V；p依次为Ts、Rs、L、Flux。当前电压用于[kTs,(k+1)Ts)的下一拍预测。
 
-[pmsm_sensorless_measurement.m](../src/pmsm_sensorless_measurement.m)只输入x；返回前两个电流状态和常量H。在线不读取真实转子位置或速度。
+[pmsm_sensorless_measurement.m](../src/无感估计/pmsm_sensorless_measurement.m)只输入x；返回前两个电流状态和常量H。在线不读取真实转子位置或速度。
 
 ## 过程变量与输出信号
 

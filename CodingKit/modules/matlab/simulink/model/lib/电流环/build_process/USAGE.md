@@ -54,7 +54,7 @@ figure; plot(c.trace.time,c.trace.signals.values(:,1)); grid on;
 
 两个轴使用独立增益与积分状态，组合为定长向量。现有 DiscretePID 只有内部限幅回算；本模块补充最终电压限制残差输入，未修改旧PID接口。PI与电压限制分开，前馈加在共同限制之前。
 
-double、100µs MIL。500Hz是教学整定起点，延迟变化后需重新检查。直接电流模式允许故意超量给定做电压饱和测试，不是实机电流保护器。代码生成探路被配置工具内部API错误阻断，没有生成C或构建。
+既有 MIL 记录采用 double 和 100 µs。当前电流环默认 50 µs。500Hz是教学整定起点，延迟变化后需重新检查。直接电流模式允许故意超量给定做电压饱和测试，不是实机电流保护器。代码生成探路被配置工具内部API错误阻断，没有生成C或构建。
 
 [搭建步骤](STEPS.md) · [波形解释](../waveform_analysis/ANALYSIS.md) · [Scope表](../parameter/README.md)
 

@@ -1,6 +1,6 @@
 # 运行时母线桥模型波形分析
 
-模型文件：src/PMSMBridgeBusPlant.slx、src/PMSMBridgeBusPlantTest.slx
+模型文件：src/桥与电机/PMSMBridgeBusPlant.slx、src/桥与电机/PMSMBridgeBusPlantTest.slx
 参数文件：parameter/bridge_bus_test_parameters.m、parameter/pmsm_bridge_parameters.m
 采样周期：默认5μs；能量收敛另用2.5μs
 求解器/步长：FixedStepDiscrete / bridgeCfg.Ts

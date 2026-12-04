@@ -4,7 +4,7 @@
 
 ## 过程和测量共用
 
-[pmsm_sensorless_step.m](../../../永磁同步电机/src/pmsm_sensorless_step.m)给出Euler过程及解析Jacobian，[pmsm_sensorless_measurement.m](../../../永磁同步电机/src/pmsm_sensorless_measurement.m)给出电流映射H。EKF与后续UKF使用同一过程/测量定义，原PMSMPlant及其IPMSM默认值保持原定义。
+[pmsm_sensorless_step.m](../../../永磁同步电机/src/无感估计/pmsm_sensorless_step.m)给出Euler过程及解析Jacobian，[pmsm_sensorless_measurement.m](../../../永磁同步电机/src/无感估计/pmsm_sensorless_measurement.m)给出电流映射H。EKF与后续UKF使用同一过程/测量定义，原PMSMPlant及其IPMSM默认值保持原定义。
 
 ```text
 i_alpha_next = i_alpha + Ts/L·(u_alpha − Rs·i_alpha + omega·Flux·sin(theta))

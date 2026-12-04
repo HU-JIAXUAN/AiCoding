@@ -28,10 +28,10 @@
 
 | 名称 | 方向 | 单位 | 类型 | 采样周期 |
 |---|---|---|---|---|
-| 位置/速度/电流配置给定 | 输入 | rad / rad/s / A | double | 外环1ms，电流100µs |
-| LoadTorque | 输入 | N·m，有符号负载 | double | 100µs |
-| Enable / Reset | 输入 | 1，控制器使能/同步复位 | boolean | 100µs |
-| trace | 记录输出 | 逐列SI单位 | double[52] | 100µs |
+| 位置/速度/电流配置给定 | 输入 | rad / rad/s / A | double | 外环1ms，电流50µs |
+| LoadTorque | 输入 | N·m，有符号负载 | double | 50µs |
+| Enable / Reset | 输入 | 1，控制器使能/同步复位 | boolean | 50µs |
+| trace | 记录输出 | 逐列SI单位 | double[52] | 50µs |
 | 状态、反馈、duty与残差 | 过程/输出 | 见Scope表 | double | 连续或明确采样周期 |
 
 ## 参数

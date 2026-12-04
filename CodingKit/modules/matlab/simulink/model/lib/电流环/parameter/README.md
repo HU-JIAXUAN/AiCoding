@@ -1,6 +1,6 @@
 # dq 电流 PI 与电压限制：参数与信号
 
-新增FrameTrackingPI与FrameTrackingPITest的配置、7输入/3输出、8状态、30列数据和6组Scope分别登记于[FRAME_TRACKING.md](FRAME_TRACKING.md)。新测试默认50µs；以下原CurrentLoopTest继续100µs。
+新增FrameTrackingPI与FrameTrackingPITest的配置、7输入/3输出、8状态、30列数据和6组Scope分别登记于[FRAME_TRACKING.md](FRAME_TRACKING.md)。`FrameTrackingPITest` 和 `CurrentLoopTest` 默认均为 50 µs。
 
 ## 配置参数
 
@@ -8,7 +8,7 @@
 
 | 名称 | 默认值 | 单位 | 含义/定义文件 |
 |---|---|---|---|
-| currentCfg.Ts | 0.0001 | s | 本模块更新周期；[current_parameters.m](current_parameters.m) |
+| currentCfg.Ts | 0.00005 | s | 本模块更新周期；[current_parameters.m](current_parameters.m) |
 | currentCfg.BandwidthHz | 500 | Hz | 电流PI设计带宽起点；[current_parameters.m](current_parameters.m) |
 | currentCfg.Kpd | 3.1415927 | V/A | d轴比例增益，Ld·2πfc；[current_parameters.m](current_parameters.m) |
 | currentCfg.Kpq | 3.7699112 | V/A | q轴比例增益，Lq·2πfc；[current_parameters.m](current_parameters.m) |
@@ -24,9 +24,9 @@
 
 | 名称 | 单位 | 类型 | 来源/用途 |
 |---|---|---|---|
-| TrackingPI.error_dq | A，[d;q] | double[2] | 100µs；功能见搭建步骤 |
-| TrackingPI.voltage_residual | V，[d;q] | double[2] | 100µs；功能见搭建步骤 |
-| TrackingPI.enable / reset | 1 | boolean兼容 | 100µs；功能见搭建步骤 |
+| TrackingPI.error_dq | A，[d;q] | double[2] | 50µs；功能见搭建步骤 |
+| TrackingPI.voltage_residual | V，[d;q] | double[2] | 50µs；功能见搭建步骤 |
+| TrackingPI.enable / reset | 1 | boolean兼容 | 50µs；功能见搭建步骤 |
 | VoltageLimit.voltage_request | V，[d;q] | double[2] | 继承；功能见搭建步骤 |
 
 测试输入testStim.signals.values列顺序如下。testStim.time=[]表示按FromWorkspace的SampleTime逐行读取，没有额外时间列。
@@ -53,7 +53,7 @@
 
 | 名称 | 单位 | 类型 | 周期/用途 |
 |---|---|---|---|
-| TrackingPI.voltage_pi / integral_state | V，[d;q] | double[2] | 100µs |
+| TrackingPI.voltage_pi / integral_state | V，[d;q] | double[2] | 50µs |
 | VoltageLimit.voltage_limited / scale | V[2] / 1 | double | 继承 |
 
 向量2元素为d/q、3元素为a/b/c；记录按元素展开。记录全部为double，桥臂门极在记录前由boolean显式转换。

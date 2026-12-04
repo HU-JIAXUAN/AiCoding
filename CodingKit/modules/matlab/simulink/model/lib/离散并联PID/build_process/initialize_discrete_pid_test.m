@@ -11,8 +11,6 @@ command(sample>=round(pidTestCfg.ReleaseTime/cfg.Ts))=pidTestCfg.CommandFinal;
 sampled = @(values) struct('time',[], ...
     'signals',struct('values',values,'dimensions',1));
 stim.command = sampled(command);
-stim.enable = sampled(repmat(logical(pidTestCfg.Enable),size(sample)));
-stim.reset = sampled(repmat(logical(pidTestCfg.Reset),size(sample)));
 modelWorkspace = get_param(modelName, 'ModelWorkspace');
 assignin(modelWorkspace, 'pidCfg', cfg);
 assignin(modelWorkspace, 'pidTestCfg', pidTestCfg);

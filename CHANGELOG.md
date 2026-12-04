@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **feat(simulink)**: 将离散域直接数字设计写入工程规范，更新离散 PID 对比测试、独立 I/f 电流与频率给定和 MIT 支路采样，按功能归档 PMSM 源库、测试台及受保护模型并同步接口和参数文档。 / Documents direct digital design, updates the discrete PID, I/f and MIT models, and organizes the PMSM libraries and distribution artifacts.
+
 ## [1.4.0] - 2026-11-12
 
 - **fix(toolchain)**: 将 Go 构建工具链更新至 1.26.11 安全补丁，修复 Release 扫描命中的 `GO-2026-6859`，同步 CI、README 和治理配置。 / Updates the pinned Go toolchain to 1.26.11 to address GO-2026-6859.

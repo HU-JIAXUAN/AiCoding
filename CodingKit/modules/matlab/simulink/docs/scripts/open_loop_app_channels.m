@@ -12,6 +12,7 @@ defs={'frequency_ref',1,'#Inputs.y1';'enable',1,'#Inputs.y2';'reset',1,'#Inputs.
     'voltage_scale',1,'#VoltageStage.y4';'bridge_mode',1,'#BridgeMode.y1'; ...
     'current_norm',1,'#ProtectionSample.y1';'terminal_voltage_norm',1,'#TerminalSample.y1'};
 if strcmp(kind,'if')
+    defs(9:13,3)={'#Startup.y3';'#Startup.y4';'#Startup.y5';'#Startup.y6';'#Zero.y1'};
     defs=[defs;{'current_reference',2,'#CurrentLoop.y3';'current_error',2,'#CurrentLoop.y4';'integral',2,'#CurrentLoop.y5'}];
 end
 end

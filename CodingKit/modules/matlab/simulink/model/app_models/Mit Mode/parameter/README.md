@@ -7,6 +7,7 @@
 | 名称 | 默认值 | 单位 | 含义 |
 |---|---|---|---|
 | `UseMitMode` | true | 1 | 本次仿真选择 MIT Mode，false 选择现有位置／速度控制 |
+| `Ts` | 0.0001 | s | MIT 关节反馈、前馈和 `mitTrace` 的更新周期 |
 | `GearRatio` | 6 | 1 | 电机转速与关节转速之比 |
 | `Kt` | 0.21 | N·m/A | 现有 PMSM 电机轴转矩常数 |
 | `CurrentLimit` | 8 | A | 对称 q 轴峰值电流限幅 |

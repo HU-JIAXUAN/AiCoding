@@ -2,7 +2,7 @@
 
 ## 用途
 
-复刻 Katz 关节驱动器的五参数控制。与现有位置 P／速度 PI 支路并列，在 `CurrentStage` 入口选择一组 dq 电流参考，复用 `MotorExperiment` 的电流 PI、前馈、反馈时序、平均逆变器和 PMSM 库链接。
+复刻 Katz 关节驱动器的五参数控制。与现有位置 P／速度 PI 支路并列，在 `CurrentStage` 入口选择一组 dq 电流参考，复用 `MotorExperiment` 的电流 PI、前馈、反馈时序、平均逆变器和 PMSM 库链接。共用电流环默认 50 µs，MIT 支路以 100 µs 读取关节反馈并更新前馈。
 
 ## 文件
 

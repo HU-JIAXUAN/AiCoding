@@ -5,6 +5,7 @@ addpath(fullfile(module,'src'),fullfile(module,'parameter'));
 for dependency={'观测器/高频注入','相位跟踪','永磁同步电机','math','电流环','逆变器','速度环与位置环','MTPA弱磁','电压前馈'}
     addpath(fullfile(lib,dependency{1},'src'),fullfile(lib,dependency{1},'parameter'));
 end
+addpath(fullfile(lib,'永磁同步电机','src','高频注入'));
 p=hfi_foc_app_parameters();workspace=get_param(model,'ModelWorkspace');
 values=struct('hfiCfg',p.HFI,'pllCfg',p.PLL,'probeCfg',p.Probe,'polarityCfg',p.Polarity, ...
     'hfPlantCfg',p.Motor,'pmsmCfg',p.Motor,'hfiFocTestCfg',p.Test,'currentCfg',p.Current, ...

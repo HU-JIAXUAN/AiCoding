@@ -6,6 +6,7 @@ addpath(fullfile(project,'docs','scripts'));initialize_motor_paths();
 p.pmsmCfg=pmsm_parameters();
 p.currentCfg=current_parameters(p.pmsmCfg);
 p.inverterCfg=inverter_parameters();p.timingCfg=timing_parameters();
+p.timingCfg.Ts=p.currentCfg.Ts;
 p.motionCfg=motion_parameters(p.pmsmCfg);
 p.feedforwardCfg=feedforward_parameters();p.deadtimeCfg=deadtime_parameters();
 p.experimentCfg=experiment_parameters();

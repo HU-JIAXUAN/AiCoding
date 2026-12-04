@@ -1,6 +1,6 @@
 function report=run_sensorless_process_validation()
 %RUN_SENSORLESS_PROCESS_VALIDATION Finite-difference process/measurement Jacobians.
-module=fileparts(fileparts(mfilename('fullpath')));addpath(fullfile(module,'src'),fullfile(module,'parameter'));
+module=fileparts(fileparts(mfilename('fullpath')));addpath(fullfile(module,'src','无感估计'),fullfile(module,'parameter'));
 cfg=pmsm_sensorless_parameters();settings=[cfg.Ts;cfg.Rs;cfg.L;cfg.Flux];
 states=[-1,2,600,3.13;2,-1,-600,-3.13;0,0,0,.5;1,1,2000,pi-.1-1e-9].';
 voltages=[10,-5;-5,10;0,0;20,10].';steps=[1e-5;1e-5;.01;1e-6];checks=struct([]);

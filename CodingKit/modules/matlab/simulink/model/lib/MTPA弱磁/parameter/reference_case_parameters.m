@@ -13,4 +13,5 @@ p.motionCfg=motion_parameters(p.pmsmCfg);p.feedforwardCfg=feedforward_parameters
 p.deadtimeCfg=deadtime_parameters();p.experimentCfg=experiment_parameters();
 p.refCfg=mtpa_fw_parameters(p.pmsmCfg,p.inverterCfg,p.motionCfg);
 p.refTestCfg=reference_test_parameters();
+p.currentCfg.Ts=p.refTestCfg.Ts;
 end

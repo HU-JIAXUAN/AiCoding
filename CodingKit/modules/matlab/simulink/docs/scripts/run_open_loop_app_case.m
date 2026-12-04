@@ -1,7 +1,15 @@
 function record=run_open_loop_app_case(kind,p,stimulus)
 %RUN_OPEN_LOOP_APP_CASE Keep exact traces in RAM; caller chooses compact export.
 p=refresh_open_loop_app_parameters(p);spec=open_loop_app_spec(kind);
-assert(size(stimulus.signals.values,2)==5&&numel(stimulus.time)==round(p.experimentCfg.Duration/p.currentCfg.Ts)+1);
+width=5;
+if strcmp(kind,'if')
+    width=6;
+    if size(stimulus.signals.values,2)==5
+        stimulus.signals.values(:,6)=p.openLoopCfg.RunAmplitude;
+    end
+end
+assert(size(stimulus.signals.values,2)==width&&numel(stimulus.time)==round(p.experimentCfg.Duration/p.currentCfg.Ts)+1);
+stimulus.signals.dimensions=width;
 addpath(fullfile(spec.module,'src'));wasLoaded=bdIsLoaded(spec.model);
 cleanup=onCleanup(@()finish(spec.model,wasLoaded));
 in=Simulink.SimulationInput(spec.model);fields=fieldnames(p);

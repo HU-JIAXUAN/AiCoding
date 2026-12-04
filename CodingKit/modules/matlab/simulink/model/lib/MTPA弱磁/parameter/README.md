@@ -42,7 +42,7 @@
 |---|---|---|---|
 | pmsmCfg.Rs / Ld / Lq / Flux / PolePairs | 0.5 / 0.001 / 0.0012 / 0.035 / 4 | Ω / H / H / Wb / 极对 | [pmsm_parameters.m](../../永磁同步电机/parameter/pmsm_parameters.m)；本模块要求Rs>0、Lq≥Ld>0、Flux>0 |
 | pmsmCfg.J / B | 0.0005 / 0.0001 | kg·m² / N·m·s/rad | 同上，数学对象参数 |
-| currentCfg.Ts | 0.0001 | s | [current_parameters.m](../../电流环/parameter/current_parameters.m)，分配运算/电流拍 |
+| currentCfg.Ts | 0.0001（独立给定台）/ 0.00005（整机） | s | 独立台取 [refTestCfg.Ts](reference_test_parameters.m)，整机取[电流环参数](../../电流环/parameter/current_parameters.m) |
 | inverterCfg.Vdc / MinDuty | 48 / 0.02 | V / 1 | [inverter_parameters.m](../../逆变器/parameter/inverter_parameters.m) |
 | timingCfg | 原采样与执行延迟 | s/拍 | [timing_parameters.m](../../采样执行时序/parameter/timing_parameters.m) |
 | experimentCfg.Step | 0.000005 | s | [experiment_parameters.m](../../../app_models/Sensor/experiment/parameter/experiment_parameters.m)，整机ode4步长 |
@@ -63,7 +63,7 @@ Allocator端口1–6按下表顺序。六列testStim也用此顺序，采样间�
 | torque_request | N·m | double | 组件第1列；整机TorqueStage，速度PI输出或mode0直接命令 |
 | omega_e | rad/s | double，带符号 | 组件第2列；整机FeedbackStage电角速度，等于机械速度×极对数 |
 | bus_voltage | V | double，非负 | 组件第3列；整机母线配置，此版为常量 |
-| voltage_demand_prev | V | double，整机延迟初值0 | 组件第4列外施；整机PI+FF模长经100µs Unit Delay |
+| voltage_demand_prev | V | double，整机延迟初值0 | 组件第4列外施；整机 PI+FF 模长经 50 µs Unit Delay |
 | enable | 1 | double/逻辑兼容，0或1 | 组件第5列；整机控制状态 |
 | reset | 1 | double/逻辑兼容，0或1 | 组件第6列；1优先复位 |
 
@@ -83,13 +83,13 @@ TorquePI额外输入为speed_error(rad/s)、torque_residual(N·m)、enable/reset
 | CurrentOnlyLower / Upper | A | double | 只按电流圆和转矩方向夹RequestedIq，供Umodel计算 |
 | a / b / c / D | 组合SI系数 | double | CurrentLimits电压二次不等式；公式见[DESIGN](../build_process/DESIGN.md) |
 | current_lo / hi，voltage_lo / hi | A | double | 电流圆/方向边界与电压二次式根区间，求交后分配iq |
-| previousDemand | V | Unit Delay，IC=0 | 整机上一完整电流拍PI+FF模长，100µs |
+| previousDemand | V | Unit Delay，IC=0 | 整机上一电流拍的 PI+FF 模长，50 µs |
 | speed_pi_integral | N·m | Unit Delay，IC=0 | TorquePI：xi_next=xi+Ts(Ki·eω+Kaw·Tresidual)，1ms |
 | Active / ResetFilter / ResetFieldState | 1 / V / A | boolean/double | 禁能、复位或关闭弱磁清状态；不把状态清零等同门极关断 |
 
 ## 输出信号
 
-Allocator的19个输出端口按下表顺序；前三个可直接给电流环及上层。标志在模型中为boolean，接Scope/trace前转double 0/1。数值为double。无状态输出100µs更新；id_fw、filtered_voltage、voltage_error由1ms状态保持。
+Allocator的19个输出端口按下表顺序；前三个可直接给电流环及上层。标志在模型中为boolean，接Scope/trace前转double 0/1。数值为double。无状态输出在独立给定台按 100 µs 更新，在整机按 50 µs 更新。id_fw、filtered_voltage、voltage_error 由 1 ms 状态保持。
 
 | 序号 | 名称 | 单位 | 类型/来源及用途 |
 |---|---|---|---|

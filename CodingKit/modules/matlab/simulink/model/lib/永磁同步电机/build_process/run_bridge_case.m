@@ -1,14 +1,14 @@
 function record=run_bridge_case(p,stimulus)
 %RUN_BRIDGE_CASE Simulate only the owned model, preserving caller-loaded state.
 module=fileparts(fileparts(mfilename('fullpath')));
-addpath(fullfile(module,'src'),fullfile(module,'parameter'));
+addpath(fullfile(module,'src','桥与电机'),fullfile(module,'parameter'));
 if nargin<1,p=bridge_test_parameters();end
 p.bridgeCfg=refresh_pmsm_bridge_parameters(p.bridgeCfg);
 if nargin<2,stimulus=bridge_plant_stimulus(p);end
 assert(size(stimulus.signals.values,2)==5 && all(isfinite(stimulus.signals.values),'all'));
 assert(numel(stimulus.time)==round(p.bridgeTestCfg.Duration/p.bridgeCfg.Ts)+1);
 model='PMSMBridgePlantTest';alreadyLoaded=bdIsLoaded(model);
-if ~alreadyLoaded,load_system(fullfile(module,'src',[model,'.slx']));end
+if ~alreadyLoaded,load_system(fullfile(module,'src','桥与电机',[model,'.slx']));end
 cleanup=onCleanup(@()finish(model,alreadyLoaded));
 input=Simulink.SimulationInput(model);
 input=input.setVariable('bridgeCfg',p.bridgeCfg,'Workspace',model);

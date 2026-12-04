@@ -51,7 +51,7 @@ MechanicalEnabled=1为正常物理机械运动；默认J=5e-4 kg·m²、B=1e-4 N
 
 ## 4. 库、采样与测试台
 
-[build_hf_pmsm_plant.m](build_hf_pmsm_plant.m)通过model_edit建立PMSMHighFrequencyPlant库和测试台；Dynamics内嵌[pmsm_hf_dynamics.m](../src/pmsm_hf_dynamics.m)，只将导数送积分器；Measurements内嵌[pmsm_hf_output.m](../src/pmsm_hf_output.m)，仅消费状态和设置，共用磁链方程但不接当前电压，避免HFI反馈形成虚假代数环。参数以Mask传入。源码存在时，构建器拒绝覆盖，需要在隔离副本重建。
+[build_hf_pmsm_plant.m](build_hf_pmsm_plant.m)通过model_edit建立PMSMHighFrequencyPlant库和测试台；Dynamics内嵌[pmsm_hf_dynamics.m](../src/高频注入/pmsm_hf_dynamics.m)，只将导数送积分器；Measurements内嵌[pmsm_hf_output.m](../src/高频注入/pmsm_hf_output.m)，仅消费状态和设置，共用磁链方程但不接当前电压，避免HFI反馈形成虚假代数环。参数以Mask传入。源码存在时，构建器拒绝覆盖，需要在隔离副本重建。
 
 测试台的电压来自50 μs零阶保持输入，连续Plant采用ode4和2.5 μs步长，输出再以50 μs采样后送入六组Scope与13列trace。电压激励的方向由测试参数给定。对象没有观测器；测试中的真实角度只用于坐标/解析对照，不能当成无位置估算。
 

@@ -7,7 +7,7 @@ App全部配置的可执行组合入口为[experiment_app_parameters.m](experime
 | 名称 | 默认值 | 单位 | 含义/定义文件 |
 |---|---|---|---|
 | experimentCfg.Step | 0.000005 | s | Plant求解器固定步长；[experiment_parameters.m](experiment_parameters.m) |
-| experimentCfg.LogTs | 0.0001 | s | 记录间隔；[experiment_parameters.m](experiment_parameters.m) |
+| experimentCfg.LogTs | 0.00005 | s | MotorExperiment 按 `currentCfg.Ts` 配置记录间隔。 [motor_case_parameters.m](../../../../../docs/scripts/motor_case_parameters.m) |
 | experimentCfg.Duration | 1.5 | s | 有限仿真时长；[experiment_parameters.m](experiment_parameters.m) |
 | experimentCfg.Mode | 2 | 枚举 | 0电流、1速度、2位置，开跑前选择；[experiment_parameters.m](experiment_parameters.m) |
 | experimentCfg.UseInverter | 1 | 1 | 0理想限幅dq，1平均逆变器；[experiment_parameters.m](experiment_parameters.m) |
@@ -35,9 +35,9 @@ App全部配置的可执行组合入口为[experiment_app_parameters.m](experime
 
 | 名称 | 单位 | 类型 | 来源/用途 |
 |---|---|---|---|
-| 位置/速度/电流配置给定 | rad / rad/s / A | double | 外环1ms，电流100µs；功能见搭建步骤 |
-| LoadTorque | N·m，有符号负载 | double | 100µs；功能见搭建步骤 |
-| Enable / Reset | 1，控制器使能/同步复位 | boolean | 100µs；功能见搭建步骤 |
+| 位置/速度/电流配置给定 | rad / rad/s / A | double | 外环1ms，电流50µs；功能见搭建步骤 |
+| LoadTorque | N·m，有符号负载 | double | 50µs；功能见搭建步骤 |
+| Enable / Reset | 1，控制器使能/同步复位 | boolean | 50µs；功能见搭建步骤 |
 
 ## 过程变量
 
@@ -54,7 +54,7 @@ App全部配置的可执行组合入口为[experiment_app_parameters.m](experime
 
 | 名称 | 单位 | 类型 | 周期/用途 |
 |---|---|---|---|
-| trace | 逐列SI单位 | double[52] | 100µs |
+| trace | 逐列SI单位 | double[52] | 50µs |
 | 状态、反馈、duty与残差 | 见Scope表 | double | 连续或明确采样周期 |
 
 向量2元素为d/q、3元素为a/b/c；记录按元素展开。记录全部为double，桥臂门极在记录前由boolean显式转换。

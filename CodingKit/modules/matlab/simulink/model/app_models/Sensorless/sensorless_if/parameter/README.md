@@ -10,19 +10,19 @@
 | motorCfg.Flux / PolePairs | 0.035 Wb / 4 | 永磁磁链 ψm / 极对数 P |
 | motorCfg.J / B | 0.0005 kg·m² / 0.001 N·m·s/rad | 惯量 / 旋转黏性阻尼；B 是代码字段，公式用局部符号 b_rot |
 | motorCfg.Id0 / Iq0 / Speed0 / Position0 | 0 A / 0 A / 0 rad/s / 0 rad | 初始电流、机械速度和电角度 |
-| openLoopCfg.Ts / Kind / Theta0 | 62.5 μs / 1 / 0 rad | 控制采样时间、命令类型、软件初相 |
+| openLoopCfg.Ts / Kind / Theta0 | 50 μs / 1 / 0 rad | 控制周期、App 类型、软件初相 |
 | openLoopCfg.MaximumFrequency / FrequencySlew | 80 Hz / 40 Hz/s | 双向频率限幅和斜率 |
 | openLoopCfg.ObserveTime / ObserveTimeout | 0.05 / 0.5 s | 低电压、低电流持续确认和最长观察时间 |
 | openLoopCfg.StartVoltageMaximum / StartCurrentMaximum | 0.25 V / 0.2 A | 启动观察门限 |
 | openLoopCfg.AlignTime / AlignRampTime | 0.25 / 0.1 s | 零频率对齐及幅值爬坡 |
-| openLoopCfg.AlignAmplitude / AmplitudeSlew | 2 A / 40 A/s | 对齐幅值及运行幅值斜率 |
-| openLoopCfg.RunAmplitude | 3 A | 运行虚拟 d 轴电流给定 |
+| openLoopCfg.AlignAmplitude / AmplitudeSlew | 2 A / 40 A/s | 对齐幅值上限及运行幅值斜率 |
+| openLoopCfg.RunAmplitude | 3 A | 默认工况的电流幅值目标，填入第 6 列 |
 | openLoopCfg.CurrentTrip | 12 A | 采样电流幅值过限闭锁 |
 | powerCfg.Vdc / MinDuty | 48 V / 0.02 | 实际默认母线及对称占空比留量 |
-| experimentCfg.Duration / Step | 2 s / 12.5 μs | 仿真时长、固定离散步长 |
+| experimentCfg.Duration / Step | 2 s / 10 μs | 仿真时长、顶层固定步长，也是桥和电机的更新周期 |
 | experimentCfg.Frequency / LoadTorque / LoadTime / LogPeriod | 40 Hz / 0.05 N·m / 1.5 s / 1 ms | 默认频率、阶跃负载、阶跃时刻、导出最小间隔 |
 
-currentCfg 使用 500 Hz 标称带宽，Kpd=Kpq=3.14159 V/A，Kid=Kiq=1570.796 V/(A·s)，Kaw=16000 1/s；若更换电机，重新用 current_parameters(motorCfg) 生成增益并保留本 App 的 Ts 和跟踪系数。
+currentCfg 使用 500 Hz 标称带宽，Kpd=Kpq=3.14159 V/A，Kid=Kiq=1570.796 V/(A·s)，Kaw=20000 1/s。更换电机时用 current_parameters(motorCfg) 生成增益并保留本 App 的 Ts 和跟踪系数。模型与工作区参数的加载方法见[运行说明](../build_process/USAGE.md)。
 
 `powerCfg.Vdc` 是输入工况默认实际母线。`inverterCfg.Vdc=1` 是归一化调制底数；实际母线从第 5 列进入调制分母与桥对象，电压限幅使用同一个实际值。
 
@@ -30,15 +30,16 @@ currentCfg 使用 500 Hz 标称带宽，Kpd=Kpq=3.14159 V/A，Kid=Kiq=1570.796 V
 
 | 工况列 | 信号 | 单位与语义 |
 | --- | --- | --- |
-| 1 | frequency_ref | Hz，带符号电频率 |
+| 1 | f_ref | Hz，带符号电频率目标 |
 | 2 | enable | 逻辑，0 禁能 |
 | 3 | reset | 逻辑，复位并关断门极 |
 | 4 | load_torque | N·m，正转阻力为正，反转阻力为负 |
 | 5 | bus_voltage | V，实际母线 |
+| 6 | I_ref | A，非负电流矢量幅值目标 |
 
 ## 过程变量
 
-软件电角度 θc 和软件电频率 fc 生成虚拟坐标系；对象真实转子电角度 θr 与机械角速度 ωr 只用作对照。先建立虚拟旋转电流矢量，再通过电流环控制其幅值。桥输出的电流与端电压幅值采样后进入观察/保护。阶段 0 待机、1 观察、2 对齐、3 运行、7 故障。故障 0 无、1 过流、2 输入非法、3 观察超时、4 内部阶段非法。禁能/复位立即关断门极，不把对象转速清零。
+`Startup` 根据电流和端电压做观察与保护，并把整形后的电流幅值和电频率送给 `Command`。`Command` 积分得到软件电角度。当两个给定都为零时恢复软件初相。实际转子电角度 θr 与机械角速度 ωr 进入诊断记录。阶段 0 待机、1 观察、2 对齐、3 运行、7 故障。故障 0 无、1 过流、2 输入非法、3 观察超时、4 内部阶段非法。禁能或复位立即关断门极，对象状态继续随仿真演化。
 
 ## 输出信号
 
@@ -61,7 +62,7 @@ currentCfg 使用 500 Hz 标称带宽，Kpd=Kpq=3.14159 V/A，Kid=Kiq=1570.796 V
 
 ## Scope 通道
 
-每组 Scope 是一个 Mux 向量端口。下表按向量元素编号，时间轴为 s。观察组显示对象原始幅值；启动逻辑读取 62.5 μs 保持值。CSV 及 `app_trace` 与 Scope 顺序不同。
+每组 Scope 是一个 Mux 向量端口。下表按向量元素编号，时间轴为 s。观察组显示对象原始幅值，启动逻辑读取 50 μs 保持值。
 
 | Scope 块 | 通道顺序与单位 |
 | --- | --- |
@@ -70,7 +71,7 @@ currentCfg 使用 500 Hz 标称带宽，Kpd=Kpq=3.14159 V/A，Kid=Kiq=1570.796 V
 | `CurrentScope` | 1–2: 对象实际 iα、iβ A（快步长）；3–4: 虚拟 d/q 电流 A；5: 对象电流矢量幅值 A（快步长） |
 | `VoltageScope` | 1–2: 虚拟 dq 请求 V；3–4: 虚拟 dq 限幅后 V；5–6: 对象端实际 αβ 电压 V；7: 限幅比例 |
 | `DutyScope` | 1–3: a/b/c 占空比；4: 桥模式（0关断/续流，1平均PWM） |
-| `StatusScope` | 1: 使能；2: 复位；3: PWM允许；4: 阶段；5: 故障码；6: 公用模块电压幅值限幅标志 |
+| `StatusScope` | 1: 使能；2: 复位；3: PWM允许；4: 阶段；5: 故障码；6: 固定为 0，保留既有记录字段 |
 | `ObservationScope` | 1: 实际电流幅值 A；2: 实际端电压幅值 V；3: 当前阶段计时 s |
 | `AmplitudeScope` | 1: 软件给定幅值 A；2: 软件电频率 Hz |
 | `CurrentTrackingScope` | 1–2: 虚拟 d/q 给定 A；3–4: 实测虚拟 d/q A；5–6: 给定减实测 A；7–8: 两轴 PI 积分状态 V |

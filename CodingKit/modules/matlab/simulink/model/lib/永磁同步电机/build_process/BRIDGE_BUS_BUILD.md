@@ -1,6 +1,6 @@
 # 运行时母线桥模型搭建过程
 
-模型文件：src/PMSMBridgeBusPlant.slx、src/PMSMBridgeBusPlantTest.slx
+模型文件：src/桥与电机/PMSMBridgeBusPlant.slx、src/桥与电机/PMSMBridgeBusPlantTest.slx
 参数文件：parameter/bridge_bus_test_parameters.m、parameter/pmsm_bridge_parameters.m
 采样周期：5μs，减半检查2.5μs
 求解器/步长：FixedStepDiscrete / bridgeCfg.Ts
@@ -11,7 +11,7 @@
 
 1. 读取原库和Test的端口、连接与构建M文件。库另存为之前，检查并卸载本次加载、没有未保存修改的引用Test；不覆盖原SLX。
 2. 将库另存为`PMSMBridgeBusPlant`，导出命名为`BridgeBusMotor`。前三个输入、16个输出和`PhysicalState`均保留。
-3. 增加第四个Inport `bus_voltage`以及MATLAB Function `BusSettings`，内嵌[src/bridge_bus_settings.m](../src/bridge_bus_settings.m)。先检查正有限输入，再替换17项配置向量的第9项Vdc。
+3. 增加第四个Inport `bus_voltage`以及MATLAB Function `BusSettings`，内嵌[src/桥与电机/bridge_bus_settings.m](../src/桥与电机/bridge_bus_settings.m)。先检查正有限输入，再替换17项配置向量的第9项Vdc。
 4. Step和Measure原先读取Settings，改为读取BusSettings输出。Step/Measure内嵌代码逐字核对原计算M源，不另维护电机或二极管方程。
 5. Test链接新库，输入由5列扩成6列；Vdc接第四输入，日志由33列扩成34列。原BusPower固定Gain改为Product，计算本拍实际Vdc乘dc_current。
 6. 增加BusVoltageScope和BusCurrentScope，保留原七组Scope。增大新函数块的端口显示空间，再对新生成的库内部和测试台执行布局及连接检查。

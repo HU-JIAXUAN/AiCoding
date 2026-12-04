@@ -2,7 +2,7 @@
 
 | 记录字段 | 内容 |
 |---|---|
-| 模型文件 | src/pmsm_sensorless_step.m、src/pmsm_sensorless_measurement.m；本项为纯M函数，没有新增SLX |
+| 模型文件 | src/无感估计/pmsm_sensorless_step.m、src/无感估计/pmsm_sensorless_measurement.m；本项为纯M函数，没有新增SLX |
 | 参数文件 | parameter/pmsm_sensorless_parameters.m；检查点同时保存在JSON |
 | 采样周期 | 50 μs |
 | 求解器/步长 | Euler单步映射；有限差分核对，不运行Simulink求解器 |

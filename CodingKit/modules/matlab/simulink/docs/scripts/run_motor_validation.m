@@ -53,7 +53,8 @@ for k=1:numel(groups)
             assert(r.metrics.energy_balance_error_J<1e-7,'Electrical energy conservation');
             records.energy_balance=r;
         case 'current_loop'
-            t=(0:1e-4:0.06)';z=zeros(size(t));on=ones(size(t));
+            currentCfg=current_parameters();
+            t=(0:currentCfg.Ts:0.06)';z=zeros(size(t));on=ones(size(t));
             u=[double(t>=0.003),2*double(t>=0.003),z,on,z];
             r=run_motor_case('CurrentLoopTest',struct(),u,0.06);
             r.metrics=currentMetrics(r);assert(r.metrics.final_error_A<0.01);

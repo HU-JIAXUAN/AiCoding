@@ -18,7 +18,7 @@ Measurement通过库链接引用EkfObserver/KalmanMeasurement。它读取本拍�
 
 ## 3. 每个点经过相同电机过程
 
-9点分别调用[pmsm_sensorless_step.m](../../../永磁同步电机/src/pmsm_sensorless_step.m)的状态输出。当前u在本周期保持；电流采用Euler，速度在单周期近似恒定，θ增加Ts·ω后包角。加速度与模型不确定性通过Q表示；本模块不使用过程Jacobian传播协方差。
+9点分别调用[pmsm_sensorless_step.m](../../../永磁同步电机/src/无感估计/pmsm_sensorless_step.m)的状态输出。当前u在本周期保持；电流采用Euler，速度在单周期近似恒定，θ增加Ts·ω后包角。加速度与模型不确定性通过Q表示；本模块不使用过程Jacobian传播协方差。
 
 三个非角状态按均值权重求和；θ用加权sin/cos合成后atan2得到圆周均值。对各点减均值时，θ差也包角，再按协方差权重累加外积，最后加Q并对称化。默认过程P0/Q/R为对角配置；更新中的P为完整4×4矩阵，交叉项保留。
 

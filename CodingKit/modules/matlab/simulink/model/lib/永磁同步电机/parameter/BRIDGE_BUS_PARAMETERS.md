@@ -1,6 +1,6 @@
 # 运行时母线桥模型：参数与通道
 
-[PMSMBridgeBusPlant.slx](../src/PMSMBridgeBusPlant.slx)导出`BridgeBusMotor`，供其他模型链接调用；[PMSMBridgeBusPlantTest.slx](../src/PMSMBridgeBusPlantTest.slx)用于独立运行验证。物理计算继续使用[pmsm_bridge_step.m](../src/pmsm_bridge_step.m)与[pmsm_bridge_output.m](../src/pmsm_bridge_output.m)。
+[PMSMBridgeBusPlant.slx](../src/桥与电机/PMSMBridgeBusPlant.slx)导出`BridgeBusMotor`，供其他模型链接调用；[PMSMBridgeBusPlantTest.slx](../src/桥与电机/PMSMBridgeBusPlantTest.slx)用于独立运行验证。物理计算继续使用[pmsm_bridge_step.m](../src/桥与电机/pmsm_bridge_step.m)与[pmsm_bridge_output.m](../src/桥与电机/pmsm_bridge_output.m)。
 
 ## 配置参数
 

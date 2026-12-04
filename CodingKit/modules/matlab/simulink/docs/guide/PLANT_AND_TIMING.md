@@ -1,6 +1,6 @@
 # Plant 与时间建模规范
 
-当前实现：F1为[永磁同步电机](../../model/lib/永磁同步电机/README.md)，F2为[experiment](../../model/app_models/Sensor/experiment/README.md)中的平均逆变器和整数拍时序。F3仅完成[死区补偿](../../model/lib/死区补偿/README.md)的短时单桥臂验证，不是完整三相器件开关Plant。电流100µs、外环1ms、普通Plant步长5µs分别设置；同步帧采样不代表真实传感器具有相同年龄。
+当前实现：F1为[永磁同步电机](../../model/lib/永磁同步电机/README.md)，F2为[experiment](../../model/app_models/Sensor/experiment/README.md)中的平均逆变器和整数拍时序。F3仅完成[死区补偿](../../model/lib/死区补偿/README.md)的短时单桥臂验证，不是完整三相器件开关Plant。experiment 的电流环周期为 50 µs、外环周期为 1 ms、对象步长为 5 µs；同步帧采样不代表真实传感器具有相同年龄。
 
 ## F1 / F2 / F3 切换
 | Fidelity | 实现 | 验证目标 | 典型限制 |

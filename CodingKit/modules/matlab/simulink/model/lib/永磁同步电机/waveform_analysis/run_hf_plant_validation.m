@@ -2,8 +2,8 @@ function report=run_hf_plant_validation()
 %RUN_HF_PLANT_VALIDATION Physical model tests before HFI observer integration.
 assert(strcmp(version('-release'),'2026b'));
 module=fileparts(fileparts(mfilename('fullpath')));
-addpath(fullfile(module,'src'),fullfile(module,'parameter'),fullfile(module,'build_process'));
-model='PMSMHighFrequencyPlantTest';open_system(fullfile(module,'src',[model,'.slx']));
+addpath(fullfile(module,'src','高频注入'),fullfile(module,'parameter'),fullfile(module,'build_process'));
+model='PMSMHighFrequencyPlantTest';open_system(fullfile(module,'src','高频注入',[model,'.slx']));
 names={'d_axis_rl','q_axis_rl','rotated_rl','cross_coupled_rl','positive_saturation', ...
     'reversed_axis','no_saturation_symmetry','locked_rotor','free_rotor','positive_load', ...
     'no_saliency_zero','no_saliency_rotated','hf_square_salient','hf_square_round'};

@@ -5,7 +5,7 @@ project=fileparts(fileparts(fileparts(module)));
 if isfile(fullfile(project,'docs','scripts','initialize_motor_paths.m'))
     addpath(fullfile(project,'docs','scripts'));initialize_motor_paths();
 end
-addpath(fullfile(module,'src'),fullfile(module,'parameter'), ...
+addpath(fullfile(module,'src','桥与电机'),fullfile(module,'parameter'), ...
     fullfile(module,'build_process'),fullfile(module,'waveform_analysis'));
 p=bridge_bus_test_parameters();workspace=get_param(model,'ModelWorkspace');
 assignin(workspace,'bridgeCfg',p.bridgeCfg);

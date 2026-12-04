@@ -3,7 +3,7 @@ function build_hfi_probe()
 assert(strcmp(version('-release'),'2026b'));gate=library.settingsLookup();assert(gate.gatePass);
 module=fileparts(fileparts(mfilename('fullpath')));lib=fileparts(fileparts(module));
 addpath(fullfile(module,'src'),fullfile(module,'parameter'),fileparts(mfilename('fullpath')), ...
-    fullfile(lib,'永磁同步电机','src'),fullfile(lib,'永磁同步电机','parameter'),fullfile(lib,'math','src'));
+    fullfile(lib,'永磁同步电机','src','高频注入'),fullfile(lib,'永磁同步电机','parameter'),fullfile(lib,'math','src'));
 model='HighFrequencyObserver';test='HFISaliencyTest';load_system(model);
 assert(~isfile(fullfile(module,'src',[test,'.slx'])) && ~bdIsLoaded(test));
 assert(isempty(find_system(model,'SearchDepth',1,'Name','SaliencyProbe')),'Probe already exists; inspect before editing.');

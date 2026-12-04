@@ -2,10 +2,11 @@ function build_pmsm_bridge_plant()
 %BUILD_PMSM_BRIDGE_PLANT Create linked physical library and its separate Test.
 assert(strcmp(version('-release'),'2026b'));gate=library.settingsLookup();assert(gate.gatePass);
 module=fileparts(fileparts(mfilename('fullpath')));
-addpath(fullfile(module,'parameter'),fullfile(module,'src'),fileparts(mfilename('fullpath')));
+modelDir=fullfile(module,'src','桥与电机');
+addpath(fullfile(module,'parameter'),modelDir,fileparts(mfilename('fullpath')));
 model='PMSMBridgePlant';test='PMSMBridgePlantTest';
 assert(~bdIsLoaded(model) && ~bdIsLoaded(test));
-assert(~isfile(fullfile(module,'src',[model,'.slx'])) && ~isfile(fullfile(module,'src',[test,'.slx'])));
+assert(~isfile(fullfile(modelDir,[model,'.slx'])) && ~isfile(fullfile(modelDir,[test,'.slx'])));
 new_system(model,'Library');
 result=edit(model,'root',{struct('op','create_subsystem','name','BridgeMotor','ref','core', ...
     'interface',struct('inputs',{{}},'outputs',{{}}))},false,'full');scope=createdId(result,'core');
@@ -26,7 +27,7 @@ for name={'Step','Measure'}
     block=Simulink.ID.getFullName([model,':',extractAfter(known.(name{1}),'blk_')]);
     configuration=get_param(block,'MATLABFunctionConfiguration');
     if strcmp(name{1},'Step'),source='pmsm_bridge_step.m';else,source='pmsm_bridge_output.m';end
-    configuration.FunctionScript=fileread(fullfile(module,'src',source));
+    configuration.FunctionScript=fileread(fullfile(modelDir,source));
 end
 disp(model_read(model,scope,'0'));
 operations={b('UnitDelay','PhysicalState',struct('InitialCondition','cfg.State0','SampleTime','cfg.Ts')), ...
@@ -44,11 +45,11 @@ edit(model,scope,operations,true,'incremental');
 corePath=Simulink.ID.getFullName([model,':',extractAfter(scope,'blk_')]);
 box=get_param(corePath,'Position');box(3:4)=box(1:2)+[340,480];
 edit(model,'root',{struct('op','configure','target',scope,'params',struct('Position',mat2str(box)))},false,'incremental');
-save_system(model,fullfile(module,'src',[model,'.slx']));close_system(model,0);
+save_system(model,fullfile(modelDir,[model,'.slx']));close_system(model,0);
 
-load_system(fullfile(module,'src',[model,'.slx']));disp(model_read(model,'root','0'));
+load_system(fullfile(modelDir,[model,'.slx']));disp(model_read(model,'root','0'));
 new_system(test);initialize_bridge_test(test);
-callback=['addpath(fullfile(fileparts(get_param(bdroot,''FileName'')),''..'',''build_process''));initialize_bridge_test(bdroot);'];
+callback=['addpath(fullfile(fileparts(get_param(bdroot,''FileName'')),''..'',''..'',''build_process''));initialize_bridge_test(bdroot);'];
 definitions=bridge_trace_channels();
 operations={struct('op','configure','target',['config:',test],'params',struct('Solver','FixedStepDiscrete', ...
     'SolverType','Fixed-step','FixedStep','bridgeCfg.Ts','StopTime','bridgeTestCfg.Duration', ...
@@ -81,7 +82,7 @@ plantPath=Simulink.ID.getFullName([test,':',extractAfter(plantId,'blk_')]);
 box=get_param(plantPath,'Position');box(3:4)=box(1:2)+[340,480];
 edit(test,'root',{struct('op','configure','target',plantId,'params',struct('Position',mat2str(box)))},true,'incremental');
 edit(test,'root',{},true,'full');
-save_system(test,fullfile(module,'src',[test,'.slx']));close_system(test,0);
+save_system(test,fullfile(modelDir,[test,'.slx']));close_system(test,0);
 end
 function operation=b(type,name,parameters)
 operation=struct('op','add_block','type',type,'name',name,'ref',name,'params',parameters);

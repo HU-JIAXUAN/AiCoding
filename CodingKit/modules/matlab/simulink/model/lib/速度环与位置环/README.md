@@ -2,7 +2,7 @@
 
 ## 用途
 
-计划步骤11。位置P把位置误差变为速度，叠加速度前馈后统一限速并限制速度斜率。速度PI复用原DiscretePID/Controller，Kd=0，输出q轴电流请求。整定基线为id=0的刚性单惯量。新增SpeedProfile提供带使能/复位的离散限速和非对称斜率限制，供HFI闭环等App共用；原Position、Speed接口及计算保持原语义。
+计划步骤11。位置P把位置误差变为速度，叠加速度前馈后统一限速并限制速度斜率。速度 PI 由 `Speed` 内的 `SpeedPI` 实现，输出 q 轴电流请求。整定基线为id=0的刚性单惯量。新增SpeedProfile提供带使能/复位的离散限速和非对称斜率限制，供HFI闭环等App共用；原Position、Speed接口及计算保持原语义。
 
 ## 文件
 

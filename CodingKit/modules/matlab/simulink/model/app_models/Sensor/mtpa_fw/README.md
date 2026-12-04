@@ -22,8 +22,8 @@
 
 | 名称 | 方向 | 单位 | 类型 | 采样周期 |
 |---|---|---|---|---|
-| experimentCfg速度/位置给定、refTestCfg转矩给定 | 输入工况 | rad/s / rad / N·m | double | 给定保持；电流100µs、外环1ms |
-| Enable / Reset | 输入工况 | 1 | double/逻辑兼容 | 100µs |
+| experimentCfg速度/位置给定、refTestCfg转矩给定 | 输入工况 | rad/s / rad / N·m | double | 给定保持。电流环 50 µs，外环 1 ms |
+| Enable / Reset | 输入工况 | 1 | double/逻辑兼容 | 电流环每 50 µs 读取 |
 | trace | 输出记录 | 混合SI，详见参数页 | double，74列 | 100µs |
 
 ## 参数

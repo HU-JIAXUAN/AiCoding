@@ -34,10 +34,10 @@
 
 | 名称 | 方向 | 单位 | 类型 | 采样周期 |
 |---|---|---|---|---|
-| TrackingPI.error_dq | 输入 | A，[d;q] | double[2] | 100µs |
-| TrackingPI.voltage_residual | 输入 | V，[d;q] | double[2] | 100µs |
-| TrackingPI.enable / reset | 输入 | 1 | boolean兼容 | 100µs |
-| TrackingPI.voltage_pi / integral_state | 输出 | V，[d;q] | double[2] | 100µs |
+| TrackingPI.error_dq | 输入 | A，[d;q] | double[2] | 50µs |
+| TrackingPI.voltage_residual | 输入 | V，[d;q] | double[2] | 50µs |
+| TrackingPI.enable / reset | 输入 | 1 | boolean兼容 | 50µs |
+| TrackingPI.voltage_pi / integral_state | 输出 | V，[d;q] | double[2] | 50µs |
 | FrameTrackingPI.error_dq / voltage_residual / feedforward_dq | 输入 | A / V / V，[d;q] | double[2] | currentCfg.Ts；新测试50µs |
 | FrameTrackingPI.delta_extra / track / enable / reset | 输入 | rad / 1 / 1 / 1 | double | currentCfg.Ts |
 | FrameTrackingPI.voltage_pi / integral_base / integral_state | 输出 | V，[d;q] | double[2] | currentCfg.Ts |
@@ -58,8 +58,8 @@
 
 ## 验证
 
-原6个工况已在R2026b重新运行通过；新坐标跟踪PI另通过10项独立MIL，包含不相等增益下的物理电压连续性、持续track期间比例响应、前馈、正负回算和复位。见[新验证分析](waveform_analysis/FRAME_TRACKING.md)、`frame_pi_results.mat`（运行验证后生成）和[指标](waveform_analysis/frame_pi_metrics.json)。新测试的50µs配置与Scope见[参数页](parameter/FRAME_TRACKING.md)，原测试保持100µs。原入口：[run_current_loop_validation.m](waveform_analysis/run_current_loop_validation.m)。`results.mat`（运行验证后生成）、[分析](waveform_analysis/ANALYSIS.md)与[指标](waveform_analysis/metrics.json)均已保存。打开CurrentLoopTest.slx点击Run；调参和数据读取见[教程](build_process/USAGE.md)。
+原6个工况已在 R2026b 下以 100 µs 通过。新坐标跟踪PI另通过10项独立MIL，包含不相等增益下的物理电压连续性、持续track期间比例响应、前馈、正负回算和复位。见[新验证分析](waveform_analysis/FRAME_TRACKING.md)、`frame_pi_results.mat`（运行验证后生成）和[指标](waveform_analysis/frame_pi_metrics.json)。新测试的50µs配置与Scope见[参数页](parameter/FRAME_TRACKING.md)，`CurrentLoopTest` 当前默认 50 µs，本次配置的回归仿真未执行。原入口：[run_current_loop_validation.m](waveform_analysis/run_current_loop_validation.m)。`results.mat`（运行验证后生成）、[分析](waveform_analysis/ANALYSIS.md)与[指标](waveform_analysis/metrics.json)均已保存。打开CurrentLoopTest.slx点击Run；调参和数据读取见[教程](build_process/USAGE.md)。
 
-double、100µs MIL。500Hz是教学整定起点，延迟变化后需重新检查。直接电流模式允许故意超量给定做电压饱和测试，不是实机电流保护器。A中的代码配置失败保留为历史记录；B补齐Simulink Coder后，临时副本已通过编译分析并生成GRT/C源码，见[代码报告](../../../docs/validation/code_generation.json)。尚未构建可执行程序或执行SIL。
+既有 TrackingPI MIL 记录采用 double 和 100 µs。500Hz是教学整定起点，延迟变化后需重新检查。直接电流模式允许故意超量给定做电压饱和测试，不是实机电流保护器。A中的代码配置失败保留为历史记录；B补齐Simulink Coder后，临时副本已通过编译分析并生成GRT/C源码，见[代码报告](../../../docs/validation/code_generation.json)。尚未构建可执行程序或执行SIL。
 
 [模型目录](../../README.md) · [工程入口](../../../README.md)

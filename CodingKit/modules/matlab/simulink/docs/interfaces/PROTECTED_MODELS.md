@@ -31,7 +31,7 @@ Clarke/Park 的四份变换包随对应源库分目录存放。发布契约记�
 | `Deadtime/Compensation` | [Deadtime_CompensationProtected.slxp](../../model/lib/死区补偿/src/Deadtime_CompensationProtected.slxp) | 3 / 3 | 0 |
 | `Deadtime/SwitchingLeg` | [Deadtime_SwitchingLegProtected.slxp](../../model/lib/死区补偿/src/Deadtime_SwitchingLegProtected.slxp) | 2 / 3 | 0 |
 | `Deadtime/VoltageError` | [Deadtime_VoltageErrorProtected.slxp](../../model/lib/死区补偿/src/Deadtime_VoltageErrorProtected.slxp) | 3 / 3 | 0 |
-| `DiscretePID/Controller` | [DiscretePIDProtected.slxp](../../model/lib/离散并联PID/src/DiscretePIDProtected.slxp) | 3 / 5 | 0 |
+| `DiscretePID/Controller` | [DiscretePIDProtected.slxp](../../model/lib/离散并联PID/src/DiscretePIDProtected.slxp) | 1 / 1 | 0 |
 | `EkfObserver/EKF` | [EkfObserver_EKFProtected.slxp](../../model/lib/观测器/扩展卡尔曼/src/EkfObserver_EKFProtected.slxp) | 7 / 25 | 0 |
 | `EmfObserver/EEMF` | [EmfObserver_EEMFProtected.slxp](../../model/lib/观测器/反电势/src/EmfObserver_EEMFProtected.slxp) | 7 / 12 | 0 |
 | `EmfObserver/LinearEMF` | [EmfObserver_LinearEMFProtected.slxp](../../model/lib/观测器/反电势/src/EmfObserver_LinearEMFProtected.slxp) | 7 / 12 | 0 |
@@ -45,9 +45,9 @@ Clarke/Park 的四份变换包随对应源库分目录存放。发布契约记�
 | `MotionControl/SpeedProfile` | [MotionControl_SpeedProfileProtected.slxp](../../model/lib/速度环与位置环/src/MotionControl_SpeedProfileProtected.slxp) | 3 / 2 | 0 |
 | `MrasObserver/CurrentModelMRAS` | [MrasObserverProtected.slxp](../../model/lib/观测器/模型参考自适应/src/MrasObserverProtected.slxp) | 7 / 16 | 0 |
 | `OpenLoopDrive/Reference` | [OpenLoopDriveProtected.slxp](../../model/lib/无感启动/src/OpenLoopDriveProtected.slxp) | 6 / 8 | 0 |
-| `PMSMBridgeBusPlant/BridgeBusMotor` | [PMSMBridgeBusPlantProtected.slxp](../../model/lib/永磁同步电机/src/PMSMBridgeBusPlantProtected.slxp) | 4 / 16 | 0 |
-| `PMSMBridgePlant/BridgeMotor` | [PMSMBridgePlantProtected.slxp](../../model/lib/永磁同步电机/src/PMSMBridgePlantProtected.slxp) | 3 / 16 | 0 |
-| `PMSMHighFrequencyPlant/HFPMSM` | [PMSMHighFrequencyPlantProtected.slxp](../../model/lib/永磁同步电机/src/PMSMHighFrequencyPlantProtected.slxp) | 3 / 10 | 0 |
+| `PMSMBridgeBusPlant/BridgeBusMotor` | [PMSMBridgeBusPlantProtected.slxp](../../model/lib/永磁同步电机/src/桥与电机/PMSMBridgeBusPlantProtected.slxp) | 4 / 16 | 0 |
+| `PMSMBridgePlant/BridgeMotor` | [PMSMBridgePlantProtected.slxp](../../model/lib/永磁同步电机/src/桥与电机/PMSMBridgePlantProtected.slxp) | 3 / 16 | 0 |
+| `PMSMHighFrequencyPlant/HFPMSM` | [PMSMHighFrequencyPlantProtected.slxp](../../model/lib/永磁同步电机/src/高频注入/PMSMHighFrequencyPlantProtected.slxp) | 3 / 10 | 0 |
 | `PMSMPlant/Electrical` | [PMSMPlant_ElectricalProtected.slxp](../../model/lib/永磁同步电机/src/PMSMPlant_ElectricalProtected.slxp) | 3 / 3 | 0 |
 | `PMSMPlant/Mechanical` | [PMSMPlant_MechanicalProtected.slxp](../../model/lib/永磁同步电机/src/PMSMPlant_MechanicalProtected.slxp) | 2 / 4 | 0 |
 | `SensorlessHandover/Handover` | [SensorlessHandover_HandoverProtected.slxp](../../model/lib/无感切换/src/SensorlessHandover_HandoverProtected.slxp) | 11 / 11 | 0 |
@@ -68,6 +68,10 @@ Clarke/Park 的四份变换包随对应源库分目录存放。发布契约记�
 - `HighFrequencyObserver/PolarityPulse`
 
 三个电流给定辅助块和卡尔曼校正辅助块未登记独立测试装配。HFI 极性双脉冲继续由现有 App 验证，现有组合测试台的模型引用转换未通过。
+
+## 当前源与发布快照
+
+当前 `DiscretePID.slx` 和 `MotionControl.slx` 的 SHA-256 与发布记录中的 `source_sha256` 不同。现有 `.slxp` 文件仍匹配记录中的 `artifact_sha256`。发布对应当前源的新保护包时，需要重新生成并回放 `DiscretePID/Controller` 及 `MotionControl` 的三个发布接口。
 
 ## 重新生成
 

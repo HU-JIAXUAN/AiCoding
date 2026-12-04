@@ -6,9 +6,9 @@
 
 | 向量序号 | 字段 | 默认/单位 |
 | --- | --- | --- |
-| 1–4 | Ts, Kind, MaximumFrequency, FrequencySlew | 62.5 μs，1 I-f/2 V/f，80 Hz，40 Hz/s |
-| 5–8 | ObserveTicks, StartVoltageMaximum, StartCurrentMaximum, ObserveTimeoutTicks | 800 点（0.05 s），0.25 V，0.2 A，8000 点（0.5 s） |
-| 9–10 | AlignTicks, AlignRampTicks | 4000 点（0.25 s），1600 点（0.1 s） |
+| 1–4 | Ts, Kind, MaximumFrequency, FrequencySlew | 50 μs，1 I-f/2 V/f，80 Hz，40 Hz/s |
+| 5–8 | ObserveTicks, StartVoltageMaximum, StartCurrentMaximum, ObserveTimeoutTicks | 1000 点（0.05 s），0.25 V，0.2 A，10000 点（0.5 s） |
+| 9–10 | AlignTicks, AlignRampTicks | 5000 点（0.25 s），2000 点（0.1 s） |
 | 11–13 | AlignAmplitude, RunAmplitude, AmplitudeSlew | I-f：2 A、3 A、40 A/s；V/f：0.5 V、运行按曲线、50 V/s |
 | 14–16 | VfSlope, VfBoost, VoltageFraction | 0.219911 V/Hz，0.5 V，0.96/√3 |
 | 17–18 | CurrentTrip, Theta0 | 12 A，0 rad（V/f App 覆盖为 −π/2） |
