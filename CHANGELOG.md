@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **feat(skills)**：将 Codex-Skills 固定到 `4483b6b`，通过 Marketplace 提供 WPF 离线 HTML 原型模板及锁稿后转译为 XAML 的工作流。 / Pins Codex-Skills at `4483b6b` to deliver offline WPF prototyping and the approved HTML-to-XAML workflow through Marketplace.
+
 - **feat(skills)**: 更新 Codex-Skills 子模块至 `706c54f`，发布 C# 仓库初始化、EditorConfig 和 AGENTS.md 规则块维护。 / Refreshes the packaged C# Skill with repository initialization and managed AGENTS.md rules.
 
 - **feat(skills)**: 将 Codex-Skills 子模块更新至 `f280428`，通过 AiCoding Marketplace 分发 C# 文件头与公开成员索引 Skill，以及更新后的 C 命名规范。 / Pins the verified plugin with C# file headers and public member indexing, plus the updated C naming rules.
