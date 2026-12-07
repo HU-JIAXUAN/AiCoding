@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **build(skills)**：将 `CodingKit/agents/skills` 固定到 Codex-Skills `v2026.12.07`（`842f554`）。通过 Marketplace 更新后，可创建配对的 C 源文件和头文件、同步公开接口索引并检查导出声明。 / Pin the Marketplace plugin to Codex-Skills `v2026.12.07` for C file scaffolding, public API indexes and export checks.
+
 - **fix(skills)**：将 Codex-Skills 固定到 `9f84509`，通过 AiCoding Marketplace 安装或重装即可获得修复后的 C# 文件头索引与 XML 注释检查。 / Pin Codex-Skills at `9f84509` so Marketplace installs and reinstalls use the corrected C# file header index and XML documentation checks.
 
 - **feat(skills)**：将 Codex-Skills 固定到 `4483b6b`，通过 Marketplace 提供 WPF 离线 HTML 原型模板及锁稿后转译为 XAML 的工作流。 / Pins Codex-Skills at `4483b6b` to deliver offline WPF prototyping and the approved HTML-to-XAML workflow through Marketplace.
