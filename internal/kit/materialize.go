@@ -34,8 +34,8 @@ type SourceSubmodule struct {
 	TreeOID   string `json:"treeOID"`
 }
 
-// VerifyReleaseSource checks the selected Git tree against each initialized
-// submodule checkout without exporting files, cloning or writing an index.
+// VerifyReleaseSource checks the selected tree against the index, tracked
+// working files and recursive submodule checkouts without exporting files.
 func VerifyReleaseSource(ctx context.Context, repo, treeOID string) FreshCloneReport {
 	start := time.Now()
 	manifest := SourceManifest{SchemaVersion: 1, SourceMode: "git-tree"}
@@ -98,6 +98,9 @@ func (m *SourceManifest) checkTree(ctx context.Context, repo, rev, prefix, expec
 		return err
 	}
 	if prefix == "" {
+		if err := checkReleaseWorktree(ctx, repo, tree); err != nil {
+			return err
+		}
 		if err := checkReleaseEntries(entries); err != nil {
 			return err
 		}
@@ -137,6 +140,33 @@ func (m *SourceManifest) checkTree(ctx context.Context, repo, rev, prefix, expec
 			first, _, _ := strings.Cut(out, "\x00")
 			return fmt.Errorf("dirty submodule %s: %q", prefix, first)
 		}
+	}
+	return nil
+}
+
+// Compare with the selected index tree and use Git's checkout rules for working
+// files (including text/EOL conversion). The recursive verifier owns gitlinks.
+func checkReleaseWorktree(ctx context.Context, repo, tree string) error {
+	if tree == "" || strings.HasPrefix(tree, "-") {
+		return fmt.Errorf("invalid release source tree %q", tree)
+	}
+	out, err := gitx.RunContext(ctx, repo, "--no-optional-locks", "diff", "--cached", "--no-ext-diff",
+		"--name-only", "--no-renames", "-z", "--ignore-submodules=none", tree, "--")
+	if err != nil {
+		return fmt.Errorf("compare release tree with index: %w", err)
+	}
+	if out != "" {
+		first, _, _ := strings.Cut(out, "\x00")
+		return fmt.Errorf("release index differs from selected tree at %q", first)
+	}
+	out, err = gitx.RunContext(ctx, repo, "--no-optional-locks", "diff", "--no-ext-diff",
+		"--name-only", "--no-renames", "-z", "--ignore-submodules=all", "--")
+	if err != nil {
+		return fmt.Errorf("compare tracked worktree with release index: %w", err)
+	}
+	if out != "" {
+		first, _, _ := strings.Cut(out, "\x00")
+		return fmt.Errorf("unstaged tracked change in release worktree at %q", first)
 	}
 	return nil
 }

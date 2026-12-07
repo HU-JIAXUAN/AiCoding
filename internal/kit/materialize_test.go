@@ -92,6 +92,19 @@ func TestVerifyReleaseSourceChecksRecursiveCheckoutsAgainstSelectedTree(t *testi
 			t.Fatalf("expected %q: %#v", want, result)
 		}
 	}
+	t.Run("selected index and root working files", func(t *testing.T) {
+		rel := "CHANGELOG.md"
+		t.Cleanup(func() { materializeGit(t, root, "restore", "--staged", "--worktree", "--", rel) })
+		materializeWrite(t, filepath.Join(root, rel), "staged release notes\n")
+		materializeGit(t, root, "add", "--", rel)
+		index := materializeGit(t, root, "write-tree")
+		if report := VerifyReleaseSource(ctx, root, index); !report.OK {
+			t.Fatalf("clean staged index rejected: %v", report.Errors)
+		}
+		reject(t, tree, "index differs from selected tree")
+		materializeWrite(t, filepath.Join(root, rel), "working copy only\n")
+		reject(t, index, "unstaged tracked change")
+	})
 	t.Run("missing release source in staged tree", func(t *testing.T) {
 		materializeGit(t, root, "update-index", "--force-remove", "--", "go.mod")
 		t.Cleanup(func() { materializeGit(t, root, "add", "go.mod") })

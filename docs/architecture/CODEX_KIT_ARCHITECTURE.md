@@ -74,9 +74,9 @@ bin\aicoding.exe test --profile Smoke --json
 ```
 
 Smoke and Full are independent development profiles. Publication runs
-`bin/aicoding.exe test --profile Release --reuse off --json`. It verifies the delivery
-packages, installation plans, pinned sources and ZIP. The weekly audit reuses the same
-checkout and CLI to check the receipt against a second execution.
+`bin/aicoding.exe test --profile Release --json`. Each run verifies pinned sources and
+release notes, writes the ZIP, manifest and SHA-256, and records the tree for the push hook.
+Full covers installation behavior. Weekly or manual CI audits cover race, vet and reachable vulnerabilities.
 
 DocSync is enforced by `bin/aicoding.exe docsync`, `.githooks/pre-commit`, and `.github/workflows/aicoding-ci.yml`.
 

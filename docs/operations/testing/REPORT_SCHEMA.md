@@ -121,7 +121,7 @@ doctor、verify、test 及已迁移的结构化领域命令使用统一 `Standar
 
 `slowest_cases` 是本次非 SKIP 用例按 `duration_ms` 降序（同耗时按 ID）排列的 Top 5。
 `cache_hit_ratio` 按当前 profile 选中的 TestCase 计权：分母是选中用例数，分子是由整树或节点
-Receipt 提供状态的用例数。新鲜执行、`--reuse off`、`--force` 和 `--verify-reuse` 为 `0`；整树
+Receipt 提供状态的用例数。Smoke/Full 的新鲜执行、`--reuse off`、`--force` 和 `--verify-reuse` 为 `0`；整树
 命中为 `1`；节点部分命中为 `reused cases / selected cases` 的小数。
 `receipt_invalid_reason` 只在请求复用但整树或节点 Receipt miss/invalid 时出现。
 
@@ -165,7 +165,7 @@ Receipt 提供状态的用例数。新鲜执行、`--reuse off`、`--force` 和 
 ```
 
 实际执行的用例包含 `queue_ms`、`setup_ms`、`execute_ms`、`persist_ms`，四段之和等于
-`duration_ms`；Release 报告仅列出被选中的发布用例。其他 profile 的未选中/SKIP 结果省略这四个字段。Release 并行运行 GO-001 时，用例仍按 Registry 顺序列出；`summary.duration_ms` 记录墙钟耗时。显式 `fresh-clone` 与
+`duration_ms`；Release 报告仅列出被选中的发布用例。其他 profile 的未选中/SKIP 结果省略这四个字段。Release 按源码、说明、打包顺序执行，`cache_hit_ratio` 为 0。`summary.duration_ms` 记录检查与打包的墙钟耗时。显式 `fresh-clone` 与
 Release 的 FRESH-001 共用既有 `FreshCloneReport` 数据形状；`data.steps[*].elapsed_ms` 始终存在
 （包括小于 1 ms 时的 `0`）。`sourceMode=cloned` 只表示公共命令执行真实 clone/submodule/
 overlay/build/profile verify。FRESH-001 使用 `sourceMode=git-tree`，单步 `source.verify` 核对选中树中的发布入口与递归子模块。报告存入该用例的 `stdout_file`，内嵌清单如下。

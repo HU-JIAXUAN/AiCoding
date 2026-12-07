@@ -35,7 +35,7 @@ func TestNormalizeConfigAndRegistry(t *testing.T) {
 		}
 		seen[testCase.ID] = true
 	}
-	for _, id := range []string{"ENV-001", "GO-001", "GO-005", "GO-006", "MOTOR-001", "MOTOR-002", "GIT-009", "EXP-002", "FRESH-001", "FRESH-003", "DOCS-006"} {
+	for _, id := range []string{"ENV-001", "GO-001", "GO-005", "MOTOR-001", "MOTOR-002", "GIT-009", "EXP-002", "FRESH-001", "FRESH-003", "DOCS-006"} {
 		if !seen[id] {
 			t.Fatalf("registry is missing %s", id)
 		}
@@ -47,8 +47,8 @@ func TestNormalizeConfigAndRegistry(t *testing.T) {
 	}
 
 	for _, testCase := range Registry(cfg) {
-		if strings.HasPrefix(testCase.ID, "MOTOR-") && (testCase.Severity != Required || !profileEnabled(testCase, ProfileFull) || !profileEnabled(testCase, ProfileRelease) || profileEnabled(testCase, ProfileSmoke)) {
-			t.Fatalf("motor host gates must be required Full/Release leaves: %+v", testCase)
+		if strings.HasPrefix(testCase.ID, "MOTOR-") && (testCase.Severity != Required || !profileEnabled(testCase, ProfileFull) || profileEnabled(testCase, ProfileRelease) || profileEnabled(testCase, ProfileSmoke)) {
+			t.Fatalf("motor host gates must run in Full: %+v", testCase)
 		}
 		if len(testCase.Command) < 2 || !strings.Contains(strings.ToLower(filepath.Base(testCase.Command[0])), "aicoding") {
 			continue
@@ -126,7 +126,7 @@ func TestRegistryKeepsHermeticAndZipChecksInRelease(t *testing.T) {
 	if _, exists := full["EXP-001"]; exists {
 		t.Fatal("Full still contains Release ZIP")
 	}
-	if testCase := release["EXP-001"]; testCase.Kind != "command" {
+	if testCase := release["EXP-001"]; testCase.Kind != "release-zip" || testCase.Severity != Required {
 		t.Fatalf("Release lost ZIP command: %#v", testCase)
 	}
 	if _, exists := full["FRESH-001"]; exists {
@@ -141,12 +141,7 @@ func TestRegistryKeepsHermeticAndZipChecksInRelease(t *testing.T) {
 			t.Fatalf("Full lost static replacement %s: %#v", id, testCase)
 		}
 	}
-	if !containsString(release["EXP-001"].Command, "--zip") {
-		t.Fatalf("Release export is not a real ZIP command: %#v", release["EXP-001"])
-	}
-	if strings.Contains(strings.ToLower(strings.Join(release["FRESH-001"].Command, " ")), "clone") {
-		t.Fatalf("Release source verification still invokes clone: %#v", release["FRESH-001"])
-	}
+
 }
 
 func TestRegistryHasPrimitiveChecklistGate(t *testing.T) {
@@ -181,7 +176,6 @@ func TestRegistryBuildCommandsAreBoundedAndBootstrapCoverageRemains(t *testing.T
 	buildCommands := 0
 	goRunCommands := map[string]string{
 		"GO-005": staticcheckCommand,
-		"GO-006": govulncheckCommand,
 	}
 	seenGoRun := map[string]bool{}
 	found := map[string]TestCase{}
@@ -217,7 +211,7 @@ func TestRegistryBuildCommandsAreBoundedAndBootstrapCoverageRemains(t *testing.T
 	}
 }
 
-func TestRegistryPinsStaticcheckAndGovulncheckPolicy(t *testing.T) {
+func TestFullGoTestAndStaticcheck(t *testing.T) {
 	t.Parallel()
 	cfg, err := NormalizeConfig(Config{Repo: t.TempDir(), Profile: ProfileFull})
 	if err != nil {
@@ -231,25 +225,14 @@ func TestRegistryPinsStaticcheckAndGovulncheckPolicy(t *testing.T) {
 	if got := strings.Join(found["GO-001"].Command, " "); got != "go test ./..." {
 		t.Fatalf("Full Go tests = %q", got)
 	}
-	if staticcheck.Severity != Required || staticcheck.Note != "" || strings.Join(staticcheck.Command, " ") != "go run "+staticcheckCommand+" ./..." {
+	if staticcheck.Severity != Required || strings.Join(staticcheck.Command, " ") != "go run "+staticcheckCommand+" ./..." {
 		t.Fatalf("GO-005 policy mismatch: %#v", staticcheck)
-	}
-	govulncheck := found["GO-006"]
-	if govulncheck.Severity != Required || !govulncheck.NetworkFailureWarn || strings.Join(govulncheck.Command, " ") != "go run "+govulncheckCommand+" ./cmd/aicoding ./tools/aicoding-global-tester" {
-		t.Fatalf("GO-006 policy mismatch: %#v", govulncheck)
-	}
-	for _, testCase := range []TestCase{staticcheck, govulncheck} {
-		if profileEnabled(testCase, ProfileFull) != (testCase.ID == "GO-005") || profileEnabled(testCase, ProfileRelease) != (testCase.ID == "GO-006") || profileEnabled(testCase, ProfileSmoke) {
-			t.Fatalf("%s profile selection mismatch: %#v", testCase.ID, testCase.Profiles)
-		}
 	}
 }
 
 func TestDevelopmentProfilesAvoidRepeatedAndEnvironmentalGates(t *testing.T) {
-	byProfile := map[Profile]map[string]bool{}
 	for _, profile := range []Profile{ProfileSmoke, ProfileFull, ProfileRelease} {
 		selected := map[string]bool{}
-		byProfile[profile] = selected
 		docSyncCommands := 0
 		for _, testCase := range Registry(Config{Repo: t.TempDir(), Profile: profile}) {
 			if testCase.ID == "HEALTH-001" || testCase.ID == "DOC-002" {
@@ -266,76 +249,71 @@ func TestDevelopmentProfilesAvoidRepeatedAndEnvironmentalGates(t *testing.T) {
 		if (profile == ProfileRelease && docSyncCommands != 0) || (profile != ProfileRelease && docSyncCommands != 1) {
 			t.Fatalf("%s executes DocSync %d times", profile, docSyncCommands)
 		}
-		for _, id := range []string{"GO-001", "CSTYLE-007"} {
-			if selected[id] != (profile != ProfileSmoke) {
+		for _, id := range []string{"GO-001", "GO-005", "CSTYLE-007", "MOTOR-001", "MOTOR-002", "GIT-006"} {
+			if selected[id] != (profile == ProfileFull) {
 				t.Fatalf("%s selects %s=%v", profile, id, selected[id])
 			}
 		}
-		if selected["GO-003"] || selected["GO-007"] || selected["GO-006"] != (profile == ProfileRelease) {
-			t.Fatalf("%s has incorrect Go release checks: %v", profile, selected)
-		}
-		if selected["GO-005"] != (profile == ProfileFull) || selected["GIT-008"] != (profile != ProfileRelease) {
-			t.Fatalf("%s lost Staticcheck/layout coverage: %v", profile, selected)
-		}
-	}
-	for _, id := range []string{"EXP-001", "FRESH-001", "LIFE-007", "MOTOR-001", "MOTOR-002", "GIT-004", "GIT-006"} {
-		if !byProfile[ProfileRelease][id] {
-			t.Fatalf("Release lost product check %s", id)
-		}
-	}
-}
-
-func TestReleaseGoPlanTracksRaceCapabilityAndStrictPolicy(t *testing.T) {
-	repo := t.TempDir()
-	t.Setenv("GOOS", "linux")
-	t.Setenv("GOARCH", "amd64")
-	t.Setenv("GOFLAGS", "")
-	cfg := Config{Repo: repo, Out: t.TempDir(), Profile: ProfileRelease}
-	var previous string
-	for _, cgo := range []string{"1", "0"} {
-		t.Setenv("CGO_ENABLED", cgo)
-		selected := map[string]TestCase{}
-		for _, tc := range Registry(cfg) {
-			selected[tc.ID] = tc
-		}
-		goTest := selected["GO-001"]
-		notice, warned := selected["GO-002"]
-		want := "go test"
-		if cgo == "1" {
-			want += " -race"
-		}
-		want += " -vet=all -count=1 -short ./internal/kit ./internal/lifecycle ./internal/releasegate ./internal/validationevidence"
-		if strings.Join(goTest.Command, " ") != want || goTest.Severity != Required || warned != (cgo == "0") {
-			t.Fatalf("CGO_ENABLED=%s Go case=%+v warning=%t", cgo, goTest, warned)
-		}
-		digest, err := RegistryDigest(cfg)
-		if err != nil || digest == previous {
-			t.Fatalf("race capability must affect receipt identity: digest=%q err=%v", digest, err)
-		}
-		previous = digest
-		if warned {
-			for _, strict := range []bool{false, true} {
-				cfg.Strict = strict
-				got := runStatic(cfg, notice)
-				if !strings.Contains(got.Reason, "-race requires cgo") || (!strict && got.Status != Warn) || (strict && got.Status != Fail) {
-					t.Fatalf("strict=%t unexpected race notice: %+v", strict, got)
-				}
+		for _, id := range []string{"BOOT-002", "SKILL-001", "LIFE-007", "GIT-008"} {
+			if selected[id] != (profile != ProfileRelease) {
+				t.Fatalf("%s selects %s=%v", profile, id, selected[id])
 			}
 		}
 	}
 }
 
-func TestGovulncheckOnlyDowngradesRecognizableNetworkFailures(t *testing.T) {
-	for _, output := range []string{
-		`Get "https://vuln.go.dev/index/modules.json": dial tcp: lookup vuln.go.dev: no such host`,
-		`proxyconnect tcp: connection refused`,
-	} {
-		if !isNetworkFailure(output) {
-			t.Fatalf("network failure was not recognized: %q", output)
+func TestReleaseRunsSourceAndNotesBeforeExport(t *testing.T) {
+	cfg := Config{Repo: t.TempDir(), Profile: ProfileRelease}
+	var ids []string
+	for _, tc := range Registry(cfg) {
+		if profileEnabled(tc, cfg.Profile) {
+			ids = append(ids, tc.ID)
 		}
 	}
-	if isNetworkFailure("Your code is affected by GO-2026-5856; exit status 3") {
-		t.Fatal("a real vulnerability must not be downgraded as a network failure")
+	if got := strings.Join(ids, " "); got != "FRESH-001 GIT-004 EXP-001" {
+		t.Fatalf("release cases in execution order: %s", got)
+	}
+}
+
+func TestReleaseDoesNotExportWhenSourceOrNotesFail(t *testing.T) {
+	for _, failed := range []string{"FRESH-001", "GIT-004"} {
+		t.Run(failed, func(t *testing.T) {
+			repo := newEngineEvidenceRepo(t)
+			cfg := Config{
+				Repo: repo, Out: t.TempDir(), Profile: ProfileRelease,
+				Timeout: time.Minute, LongTimeout: time.Minute, releaseTreeOID: mustEngineGit(t, repo, "write-tree"),
+			}
+			var cases []TestCase
+			for _, tc := range Registry(cfg) {
+				if !profileEnabled(tc, cfg.Profile) {
+					continue
+				}
+				// Make each prerequisite independently fail in front of the real exporter.
+				if tc.ID != "EXP-001" {
+					tc.Kind = "command"
+					tc.Command = []string{"git", "rev-parse", "--is-inside-work-tree"}
+					if tc.ID == failed {
+						tc.Command = []string{"git", "rev-parse", "--verify", "refs/heads/missing"}
+					}
+				}
+				cases = append(cases, tc)
+			}
+			results := runAll(context.Background(), cfg, cases)
+			if len(results) != 3 {
+				t.Fatalf("release results: %+v", results)
+			}
+			for _, result := range results[:2] {
+				if (result.ID == failed && result.Status != Fail) || (result.ID != failed && result.Status != Pass) {
+					t.Fatalf("expected %s to fail: %+v", failed, results)
+				}
+			}
+			if last := results[2]; last.ID != "EXP-001" || last.Status != Skip || !strings.Contains(last.Reason, failed) {
+				t.Fatalf("export did not report the failed prerequisite: %+v", last)
+			}
+			if _, err := os.Stat(filepath.Join(repo, "dist")); !os.IsNotExist(err) {
+				t.Fatalf("unexpected release output directory: %v", err)
+			}
+		})
 	}
 }
 
@@ -366,20 +344,6 @@ func TestTaskfileEnsureBinUsesChecksumIncrementalBuild(t *testing.T) {
 	}
 	if strings.Contains(ensureBin, "go run ./cmd/aicoding bootstrap") {
 		t.Fatal("ensure-bin still compiles the CLI through go run")
-	}
-}
-
-func TestCIUploadsVerifiedPackageBeforeAudit(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "aicoding-ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	workflow := string(data)
-	seed := strings.Index(workflow, "test --profile Release --reuse off --json")
-	upload := strings.Index(workflow, "name: release-package")
-	audit := strings.Index(workflow, "test --profile Release --verify-reuse --json")
-	if seed < 0 || upload <= seed || audit <= upload {
-		t.Fatal("the cold Release check must precede package upload and the optional receipt audit")
 	}
 }
 

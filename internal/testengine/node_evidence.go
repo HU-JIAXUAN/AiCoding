@@ -72,7 +72,6 @@ func validationNode(configured string) (string, error) {
 }
 
 func buildNodeEvidencePlan(
-	ctx context.Context,
 	store validationevidence.Repository,
 	subject validationevidence.Subject,
 	whole validationevidence.Fingerprint,
@@ -81,6 +80,9 @@ func buildNodeEvidencePlan(
 	check bool,
 ) (nodeEvidencePlan, error) {
 	plan := nodeEvidencePlan{}
+	if cfg.Profile == ProfileRelease {
+		return plan, nil
+	}
 	groupIndex := map[string]int{}
 	for _, testCase := range testCases {
 		if !profileEnabled(testCase, cfg.Profile) {
@@ -132,13 +134,6 @@ func buildNodeEvidencePlan(
 			group.decision.Code = validationevidence.CodeReceiptInvalid
 			group.decision.Reason = err.Error()
 			continue
-		}
-		if _, skipsSourceCheck := group.cached["FRESH-001"]; skipsSourceCheck && !cfg.VerifyReuse {
-			checked := CheckCheckoutReuse(ctx, cfg.Repo, subject.TreeOID, group.decision)
-			plan.checkDurationMS += checked.CheckDurationMS - group.decision.CheckDurationMS
-			if !checked.Hit {
-				return plan, reuseDecisionError(checked)
-			}
 		}
 		plan.hitCount += len(group.tests)
 	}

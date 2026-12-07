@@ -163,7 +163,7 @@ Before considering AiCoding work complete, run the repository-provided equivalen
 - `git diff --check`;
 - relevant Git hooks.
 
-For an actual release, also test real Marketplace registration, real plugin installation, plugin refresh, Hook review, rollback, and uninstall ownership behavior.
+Changes to Marketplace registration, plugin installation, refresh, hooks or uninstall ownership require the relevant lifecycle checks. Ordinary Release runs the delivery checks defined below.
 
 ## Validation Evidence Push Rules
 
@@ -173,12 +173,9 @@ For an actual release, also test real Marketplace registration, real plugin inst
   blocking Context Gate result. For a checked-out metadata-only rewritten tip whose Tree is unchanged,
   run `bin\aicoding.exe validation check --profile Release --target HEAD --bind-alias --json`, then
   retry. Only the ref tip needs an alias. If the Tree changed (the usual rebase onto an updated main),
-  the check must miss and Release must be rerun with `--reuse off`.
-- Do not edit Receipt or alias files manually and do not bypass `.githooks/pre-push` to manufacture
-  a green result. `--reuse auto` is the default after ADR 0014 cited three consecutive remote main
-  `release-gate` seed/audit runs; keep CI's explicit `--reuse off` seed and `--verify-reuse` audit
-  unchanged. Immediately revert the default to `off` if a changed Tree hits an old Receipt or a real
-  failure is masked by Receipt reuse.
+  rerun Release to check the new Tree and produce its package.
+- Release verifies the selected source and release notes, then creates the ZIP, manifest and SHA-256 on each run.
+  A successful run records a whole-tree receipt for the push hook. Smoke and Full may reuse test results.
 - Repository hooks may only call the prebuilt Go CLI. They must not run tests/builds, modify the
   worktree, stash/reset/checkout, or invoke a recursive push.
 - Plan Mode path triggering is owned by `bin\aicoding.exe plan check` and `config/plan-policy.json`;

@@ -144,50 +144,106 @@ func TestAutoMissReportsReceiptInvalidReason(t *testing.T) {
 	}
 }
 
-func TestReleaseReuseRejectsDeinitializedSubmoduleForWholeAndNodeReceipts(t *testing.T) {
+func TestReleaseRebuildsMissingPackageWithMatchingPushReceipt(t *testing.T) {
 	repo := newEngineEvidenceRepo(t)
 	child := newEngineEvidenceRepo(t)
 	for _, rel := range []string{"go.mod", "cmd/aicoding/main.go", "CHANGELOG.md", ".github/RELEASE_TEMPLATE.md"} {
 		writeEngineEvidenceFile(t, repo, rel, "fixture\n")
 	}
+	writeEngineEvidenceFile(t, repo, ".gitignore", "/dist/\n")
 	const skills = "CodingKit/agents/skills"
 	mustEngineGit(t, repo, "-c", "protocol.file.allow=always", "submodule", "add", child, skills)
 	mustEngineGit(t, repo, "add", ".")
 	mustEngineGit(t, repo, "commit", "-m", "release fixture")
 	original := executeTestCases
 	t.Cleanup(func() { executeTestCases = original })
-	executions := 0
-	executeTestCases = func(_ context.Context, cfg Config, tests []TestCase) []Result {
-		executions++
-		return syntheticResults(cfg, tests, false)
+	executeTestCases = func(ctx context.Context, cfg Config, tests []TestCase) []Result {
+		// This Git fixture has no platform CLI. Exercise the real source and export gates.
+		for i := range tests {
+			if tests[i].ID == "GIT-004" {
+				tests[i].Command = []string{"git", "rev-parse", "--is-inside-work-tree"}
+			}
+		}
+		return runAll(ctx, cfg, tests)
 	}
 	cfg := evidenceRunConfig(t, repo)
-	cfg.Profile, cfg.Out = ProfileRelease, t.TempDir()
-	seed, err := Run(context.Background(), cfg)
-	if err != nil || !seed.Reusable {
-		t.Fatalf("seed release evidence: %v, %s", err, seed.ReusableReason)
+	cfg.Profile, cfg.Reuse, cfg.Out = ProfileRelease, ReuseAuto, t.TempDir()
+	ctx := context.Background()
+	first, err := Run(ctx, cfg)
+	if err != nil || first.ExecutionMode != "executed" || first.ReceiptID == "" {
+		t.Fatalf("first Release: %+v, %v", first, err)
 	}
-	cfg.Reuse, cfg.Out = ReuseAuto, t.TempDir()
-	if hit, err := Run(context.Background(), cfg); err != nil || hit.ExecutionMode != "reused" {
-		t.Fatalf("valid checkout failed to reuse: %v, %s", err, hit.ExecutionMode)
+	archives, err := filepath.Glob(filepath.Join(repo, "dist", "*.zip"))
+	if err != nil || len(archives) != 1 {
+		t.Fatalf("first Release archives = %v, %v", archives, err)
 	}
-	mustEngineGit(t, repo, "submodule", "deinit", "--", skills)
-	commonDir, err := gitx.CommonDir(repo)
+	if err := os.Remove(archives[0]); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Out = t.TempDir()
+	second, err := Run(ctx, cfg)
+	if err != nil || second.ExecutionMode != "executed" || second.ReceiptID != first.ReceiptID || !pathExists(archives[0]) {
+		t.Fatalf("second Release: %+v, %v", second, err)
+	}
+	policy, err := validationevidence.LoadPolicy(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range []string{"whole receipt", "node receipts only"} {
-		if source == "node receipts only" {
-			path := filepath.Join(commonDir, "aicoding", "validation", "receipts", cfg.Profile, strings.TrimPrefix(seed.ValidationIdentity, "sha256:")+".json")
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
+	store, err := validationevidence.Open(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := mustEngineGit(t, repo, "rev-parse", "HEAD")
+	for _, ref := range []string{"refs/heads/main", "refs/tags/v1.0.0"} {
+		gate := store.GatePush(policy, []gitx.PushUpdate{{LocalOID: head, RemoteRef: ref, RemoteOID: strings.Repeat("0", len(head))}})
+		if !gate.OK || gate.Updates[0].ReceiptID != second.ReceiptID {
+			t.Fatalf("Receipt failed push gate for %s: %+v", ref, gate)
 		}
-		_, err := Run(context.Background(), cfg)
-		var rejected *validationevidence.Error
-		if !errors.As(err, &rejected) || rejected.Code != validationevidence.CodeSubjectNotReusable || executions != 1 {
-			t.Fatalf("%s: executions=%d, error=%v", source, executions, err)
+	}
+	mustEngineGit(t, repo, "submodule", "deinit", "--", skills)
+	cfg.Out = t.TempDir()
+	failed, err := Run(ctx, cfg)
+	if err != nil || failed.Summary.Conclusion != "FAIL" || failed.ReceiptID != "" {
+		t.Fatalf("Release with missing checkout: %+v, %v", failed, err)
+	}
+}
+
+func TestReleaseRequiresCleanSubjectBeforeAndAfterExecution(t *testing.T) {
+	repo := newEngineEvidenceRepo(t)
+	path := filepath.Join(repo, "untracked.txt")
+	if err := os.WriteFile(path, []byte("local"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := evidenceRunConfig(t, repo)
+	cfg.Profile, cfg.Out = ProfileRelease, t.TempDir()
+	original := executeTestCases
+	t.Cleanup(func() { executeTestCases = original })
+	executions := 0
+	executeTestCases = func(_ context.Context, cfg Config, tests []TestCase) []Result {
+		executions++
+		if err := os.WriteFile(path, []byte("local"), 0o644); err != nil {
+			t.Fatal(err)
 		}
+		return syntheticResults(cfg, tests, false)
+	}
+	ctx := context.Background()
+	_, err := Run(ctx, cfg)
+	var rejected *validationevidence.Error
+	if !errors.As(err, &rejected) || rejected.Code != validationevidence.CodeSubjectNotReusable || executions != 0 {
+		t.Fatalf("dirty Release: executions=%d, err=%v", executions, err)
+	}
+	cfg.AllowDirty = true
+	diagnostic, err := Run(ctx, cfg)
+	if err != nil || diagnostic.Summary.Conclusion != "PASS" || diagnostic.Reusable || diagnostic.ReceiptID != "" || executions != 1 {
+		t.Fatalf("dirty diagnostic: %+v, %v", diagnostic, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	cfg.AllowDirty, cfg.Out = false, t.TempDir()
+	changed, err := Run(ctx, cfg)
+	if err != nil || changed.Summary.Conclusion != "FAIL" || changed.ReceiptID != "" || changed.ValidationCode != validationevidence.CodeContentChangedDuringRun {
+		t.Fatalf("checkout changed during Release: %+v, %v", changed, err)
 	}
 }
 
@@ -573,7 +629,7 @@ func TestRegistryNodeAssignmentsRemainConservative(t *testing.T) {
 		id   string
 		node string
 	}{
-		{"GO-001", nodeGo}, {"GO-006", nodeGo}, {"DOC-001", nodeDocSync}, {"DOC-003", nodeDocSync}, {"DOC-004", nodeDocSync},
+		{"GO-001", nodeGo}, {"DOC-001", nodeDocSync}, {"DOC-003", nodeDocSync}, {"DOC-004", nodeDocSync},
 		{"GIT-002", nodeGovernance}, {"GIT-009", nodeGovernance}, {"LIFE-001", nodeLifecycleReadonly},
 		{"LIFE-007", nodeLifecycleReadonly}, {"RC-001", nodeLifecycleReadonly}, {"RC-002", nodeLifecycleReadonly},
 	} {

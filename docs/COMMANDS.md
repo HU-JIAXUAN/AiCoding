@@ -113,7 +113,7 @@ catalog。公共入口反向校验上面的 typed HelpForm；`capability list`/`
 延迟等级也是命令契约：`fast` 的 warm 中位数预算为 400ms，覆盖只读查询；`standard`
 预算为 1200ms，覆盖 `doctor --all`、`lifecycle status --scope all`、
 `governance dependencies` 与 `verify Smoke` 等聚合读取；`work` 表示测试、发布、clone、
-写操作或工具链主导路径，不设虚假的绝对上限，但必须保留 Receipt 复用。混合命名空间的
+写操作或工具链主导路径，记录实际耗时。混合命名空间的
 只读代表路径通过同一 `CommandDescriptor.LatencyProbe` 登记，例如 `kit list` 和
 `governance dependencies`，不另建预算表。`doctor perf --json` 对所有 fast/standard
 代表路径进程内执行 3 次取中位数；超过预算 1.5 倍报 Warn，超过 3 倍报 Fail。
@@ -126,21 +126,17 @@ CI 的私有 Skills 检出使用单仓库只读 Deploy Key，并跟随 gitlink �
 |---|---|
 | `bin/aicoding.exe test` | 默认 Smoke：本地配置、CLI、文档与治理检查，不运行全仓 Go 单测或 C Kit 编译。 |
 | `bin/aicoding.exe test --profile Full` | 全仓 Go 单测、Staticcheck、CLI/JSON 与领域集成；DocSync 全仓只执行一次。 |
-| `bin/aicoding.exe test --profile Release` | 对发布包、安装、发布门禁和收据执行 Go 单测、race 和 vet，校验漏洞、随包 C/电机模块、Skills、安装计划、发布说明、源码和 ZIP。 |
+| `bin/aicoding.exe test --profile Release` | 依次核对所选 Git 树与递归子模块、验证发布说明、生成 ZIP 和两份校验文件。 |
 
 Smoke/Full 默认接受开发工作区，无需重复传 `--allow-dirty --reuse off`；dirty subject 不查询或
 发布可复用 Receipt。Release 仍要求干净 subject，显式 `--allow-dirty` 仅用于不可复用诊断。
 `doctor perf --json` 保留为按需性能诊断，不作为源码验收的自动 Required gate。
 
-Release 的 GO-001 用 `go test -race -vet=all -count=1 -short` 验证 `internal/kit`、`internal/lifecycle`、`internal/releasegate` 和 `internal/validationevidence`。若工具链明确不支持 race，同一组包继续运行单测和 vet，由 GO-002 报告原因。strict 模式将该告警视为失败。Full 保留递归子模块异常夹具，Release 直接验证当前检出。默认情况下 GO-001 可与其他发布检查重叠执行；传入 `--concurrency 1` 可串行复现。
-
 构建工具链固定为 `go.mod` 的 Go 1.26.11 安全补丁，CI 共享的 `setup-go` 步骤、三份入口 README
 badge 与依赖治理锚点同步；Go 语言最低版本仍为 1.22。升级后重新构建 CLI，再生成该 Tree
 的验证凭据；工具链变化不会沿用旧的 Receipt。
 
-Full 执行固定版本的 Staticcheck `v0.7.0`（GO-005，零 finding，失败为 REQUIRED）；Release 另执行
-govulncheck `v1.6.0`（GO-006，真实漏洞为 REQUIRED；仅可识别的网络访问失败降级为 WARN）。
-Release 运行真实的 `export --zip`。FRESH-001 直接核对验证树的发布入口与递归子模块检出，报告 `sourceMode=git-tree`。独立运行 `fresh-clone --profile Release` 会创建新检出并报告 `sourceMode=cloned`。
+Full 执行固定版本的 Staticcheck `v0.7.0`（GO-005）。Release 的 FRESH-001 核对实际检出并报告 `sourceMode=git-tree`。单独执行 `fresh-clone --profile Release` 会创建新检出并报告 `sourceMode=cloned`。
 
 到期的兼容命令已从 catalog、router 和 help 删除；旧写法返回 usage error（退出码 2），
 不会再静默转发。`lifecycle` 现在要求显式 `--scope kit|mcp|runtime-skill|repo-context|all`。
@@ -237,17 +233,9 @@ bin\aicoding.exe cache clean [--scope fast-path|test-results|validation-reports|
 
 ## Validation Evidence
 
-Validation Evidence 把一次完整 PASS 测试绑定到 Git Tree 和验证语义。当前
-`test --profile ...` 默认是 `--reuse auto`；完整 identity 与 Receipt/报告完整性均通过才会
-命中，否则普通 miss 真跑。main 远端 `release-gate` 的三次 v2 seed/audit 证据与晋级决定见
-ADR 0014 和 Validation Evidence Budget §13/§15。
-`--force` 忽略命中并完整执行，
-`--verify-reuse` 同样完整执行并审计实际结论及逐用例状态，二者不能同时使用；
-Release 的 `--allow-dirty` 只允许脏主体继续诊断，所得报告永远不可复用；Smoke/Full 默认接受开发树。
+Release 每次执行全部交付检查。成功后保存整树收据，供 main 或标签推送前核对。重新发布会重新写出 ZIP、清单和 SHA-256，即使上次的收据仍然有效。清单的 `gitTree` 记录校验过的树，逐文件 SHA-256 对应实际归档字节（包括检出时的换行转换）。从 HEAD 发布时另记 `gitCommit`；从内容不同的暂存树验证时，该字段留空。`validation check` 可单独查询已有收据。
 
-精确 Receipt 路径存在但内容/报告损坏、fingerprint 非法或 store 读取失败时，默认 `auto`
-非零退出，不把损坏静默当成普通 miss，也不覆盖损坏 Receipt。显式 `--reuse off` 继续强制
-执行全部选中 leaf，CI release-gate 仍用它生成冷 seed。
+Smoke 和 Full 默认使用 `--reuse auto`。完整身份、收据和对应报告通过核对后可以复用；普通 miss 会执行测试，损坏的收据会报错。`--reuse off` 或 `--force` 强制执行。`--verify-reuse` 适用于 Smoke 和 Full，可实跑并比较各用例结果。脏开发树的结果不能签发推送收据。
 
 ```powershell
 bin\aicoding.exe validation status --json
@@ -288,7 +276,7 @@ Receipt、完整性绑定的报告和 toolchain cache 保存在 Git common-dir �
 `local_oid` tree 的 Release Receipt；main 只允许 fast-forward，main/tag 均禁止删除；未匹配
 feature ref 明确旁路。hook 本身不运行测试或构建，缺证据时应在 exact commit 上先执行
 `validation check --profile Release --target HEAD --bind-alias`：若同 Tree Receipt 命中即可重试；
-若命令返回 miss，执行 `test --profile Release --reuse off` 生成新证据后再重试 push。推送非
+若命令返回 miss，执行 `test --profile Release` 生成新包和收据后再重试 push。推送非
 当前分支时应先检出该 ref 的 tip，不能用另一个 worktree HEAD 替代实际 `local_oid`。
 附注及嵌套 Tag 从协议提供的 `local_oid` 递归解析到 commit，再检查该 commit 的 alias 与 Tree；
 报告保留原始 Tag 对象 ID。直接 Tree/Blob、指向非 commit 的 Tag 和缺失对象均拒绝，
@@ -488,14 +476,24 @@ BOOT-002 通过 `bootstrap --no-build` 一次检查前置条件和 CLI/JSON 契�
 
 ## CI
 
-电机工程资产沿用 `common-control-kit`，没有新的顶层平台CLI。`test --profile Full|Release`
+电机工程资产沿用 `common-control-kit`，没有新的顶层平台CLI。`test --profile Full`
 通过唯一test engine的 `MOTOR-001/002` 必需项执行Go解析/时序回归及C99独立数值/组合仿真。
 专项复现与Schema见[电机工程工具](../CodingKit/tools/motor-engineering/README.md)和
 [算法Primitive](../CodingKit/modules/common/controller/motor/README.md)；默认只读，不操作设备。
 
-PR 和 push 运行 Full。手动发布使用空 Go 缓存，从本次检出的源码构建 CLI，执行一次 `test --profile Release --reuse off`，上传 ZIP、清单与 SHA-256。递归子模块检出与 Go 包编译并行，最终链接在检出完成后执行。
+| 触发方式 | 执行动作 | 结果 |
+|---|---|---|
+| PR 或 push | Full | 行为回归报告 |
+| 手动发布 | 在空 Go 缓存上从检出源码构建 CLI，运行一次 Release | `release-package` 包含 ZIP、文件清单和 SHA-256，检查报告存入 `release-gate-evidence` |
+| 每周审计 | 四个交付包的 race 与完整 vet，以及两个 Go 入口的可达漏洞扫描 | 两项审计独立记录在 Actions 日志中 |
+| 手动发布时勾选 `audit` | 上传发布包后追加同样的两项审计 | 审计失败单独报告，已上传的包仍可下载 |
 
-每周任务以及手动勾选 `audit` 的运行在同一台 runner 上追加 `--verify-reuse` 和 `doctor perf`。发布包仍可在审计开始时下载。性能结果位于 `release-gate-evidence/doctor-perf.json`。
+本地可复现审计命令：
+
+```shell
+go test -race -vet=all -count=1 -short ./internal/kit ./internal/lifecycle ./internal/releasegate ./internal/validationevidence
+go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./cmd/aicoding ./tools/aicoding-global-tester
+```
 
 CI 不额外调用 `doctor` 或 `verify` 聚合器；唯一 test Registry 已直接登记相应 leaf gate，
 避免同一检查在一个 job 中重复执行。

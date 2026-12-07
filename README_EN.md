@@ -71,7 +71,7 @@ This table is the exact enabled set from `config/kit-registry.json`. Each capabi
 
 ## Current Architecture
 
-`test` defaults to quick Smoke checks. Full runs unit tests, Staticcheck and domain checks; Release adds race, vet, vulnerability scanning and packaging. Smoke/Full accept dirty development worktrees without reusable evidence; Release keeps explicit dirty opt-in. `doctor perf` is an on-demand diagnostic.
+`test` defaults to Smoke. Pull requests and pushes run Full for Go unit tests, Staticcheck, installation and domain behavior. Each manual Release verifies the source and release notes, then writes the ZIP, manifest and SHA-256. Weekly or manual audits run race tests, vet and reachable vulnerability scans.
 
 The `Go CLI` is the only formal product entrypoint: `lifecycle` manages capabilities, `doctor --all` / `verify --profile` / `test --profile` produce tiered conclusions, and `release verify|gate` protects delivery. Taskfile remains a short router; PowerShell and Python remain specialty boundaries. Follow the [architecture reading path](docs/architecture/README.md) for the complete layering.
 

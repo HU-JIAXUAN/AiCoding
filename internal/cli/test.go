@@ -43,14 +43,14 @@ func runTestProfile(profile string, args []string, command string, start time.Ti
 	}
 	timeoutSec := fs.Int("timeout-sec", 180, "per-command timeout seconds")
 	longTimeoutSec := fs.Int("long-timeout-sec", 600, "long-command timeout seconds")
-	concurrency := fs.Int("concurrency", 4, "read-only check concurrency; 1 runs Release cases sequentially")
+	concurrency := fs.Int("concurrency", 4, "concurrent read-only CLI calls")
 	runnerTimeoutSec := fs.Int("runner-timeout-sec", 3600, "overall tester process timeout seconds")
 	strictArg := fs.Bool("strict", false, "treat WARN severity command failures as FAIL")
 	noJSONCheckArg := fs.Bool("no-json-check", false, "disable JSON output validation")
-	reuseArg := fs.String("reuse", string(testengine.ReuseAuto), "auto|off")
+	reuseArg := fs.String("reuse", string(testengine.ReuseAuto), "auto|off; Release always executes")
 	forceArg := fs.Bool("force", false, "ignore a matching Receipt and execute all selected cases")
 	allowDirtyArg := fs.Bool("allow-dirty", false, "allow dirty Release diagnostics; dirty results are never reusable")
-	verifyReuseArg := fs.Bool("verify-reuse", false, "execute and audit the conclusion against a matching Receipt")
+	verifyReuseArg := fs.Bool("verify-reuse", false, "audit cached results for profiles that support reuse")
 	_ = fs.Bool("json", false, "json output")
 	if err := parseNoPositionals(fs, args); err != nil {
 		return report.Result{}, err
@@ -60,11 +60,8 @@ func runTestProfile(profile string, args []string, command string, start time.Ti
 		return report.Result{}, err
 	}
 	reuseMode := strings.ToLower(strings.TrimSpace(*reuseArg))
-	if !validChoice(reuseMode, string(testengine.ReuseAuto), string(testengine.ReuseOff)) {
-		return report.Result{}, usageErrorf("unsupported test reuse mode: %s", *reuseArg)
-	}
-	if *forceArg && *verifyReuseArg {
-		return report.Result{}, usageErrorf("--force and --verify-reuse cannot be combined")
+	if reuseMode == "" {
+		return report.Result{}, usageErrorf("test reuse mode must be auto or off")
 	}
 	if command == "" {
 		command = "test --profile " + displayProfile
@@ -83,7 +80,7 @@ func runTestProfile(profile string, args []string, command string, start time.Ti
 		outDir = filepath.Join(repo, outDir)
 	}
 
-	cfg := testengine.Config{
+	cfg, err := testengine.NormalizeConfig(testengine.Config{
 		Repo:                 repo,
 		Out:                  outDir,
 		Profile:              profile,
@@ -97,6 +94,9 @@ func runTestProfile(profile string, args []string, command string, start time.Ti
 		AllowDirty:           *allowDirtyArg || profile != testengine.ProfileRelease,
 		VerifyReuse:          *verifyReuseArg,
 		CommandCatalogDigest: commandCatalogEvidenceDigest,
+	})
+	if err != nil {
+		return report.Result{}, usageErrorf("%s", err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(*runnerTimeoutSec)*time.Second)

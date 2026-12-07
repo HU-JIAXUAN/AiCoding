@@ -136,11 +136,9 @@ git diff --check
 ```
 
 Daily local checks use `bin/aicoding.exe test` (Smoke by default); code changes use Full.
-PR/push CI executes Full once. Manual publication runs the Release delivery checks once
-with empty Go caches and uploads the package. Weekly runs and manual runs with `audit`
-selected also audit receipt reuse and record doctor performance on the same runner. Current selection
-is defined by [ADR 0015](../decisions/0015-lean-test-profiles.md); the earlier publication
-evidence remains in [TODO 0041](../todolist/done/0041-release-only-publication.md).
+PR/push CI runs Full. Manual publication starts with empty Go caches, builds the CLI from source and uploads one verified package.
+Weekly CI runs race tests, all vet analyzers on the delivery packages, and reachable vulnerability scanning.
+Selecting `audit` on a manual publication runs those checks after upload. See the [CI commands](../COMMANDS.md#ci).
 
 Run `bin/aicoding.exe docsync all --json` or `bin/aicoding.exe docsync release --json` when a change specifically touches DocSync policy or release documentation.
 

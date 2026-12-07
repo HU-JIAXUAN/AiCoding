@@ -66,15 +66,14 @@ func failClosedReportError(report Report) error {
 }
 
 type normalizedTestCase struct {
-	ID                 string   `json:"id"`
-	Node               string   `json:"node"`
-	Kind               string   `json:"kind"`
-	Command            []string `json:"command,omitempty"`
-	Severity           Severity `json:"severity"`
-	TimeoutKind        string   `json:"timeoutKind,omitempty"`
-	ExpectJSON         bool     `json:"expectJSON,omitempty"`
-	OptionalPath       string   `json:"optionalPath,omitempty"`
-	NetworkFailureWarn bool     `json:"networkFailureWarn,omitempty"`
+	ID           string   `json:"id"`
+	Node         string   `json:"node"`
+	Kind         string   `json:"kind"`
+	Command      []string `json:"command,omitempty"`
+	Severity     Severity `json:"severity"`
+	TimeoutKind  string   `json:"timeoutKind,omitempty"`
+	ExpectJSON   bool     `json:"expectJSON,omitempty"`
+	OptionalPath string   `json:"optionalPath,omitempty"`
 }
 
 type evidenceOptions struct {
@@ -148,7 +147,6 @@ func RegistryDigest(cfg Config) (string, error) {
 		selected = append(selected, normalizedTestCase{
 			ID: testCase.ID, Node: node, Kind: testCase.Kind, Command: command, Severity: testCase.Severity,
 			TimeoutKind: testCase.TimeoutKind, ExpectJSON: testCase.ExpectJSON, OptionalPath: filepath.ToSlash(testCase.OptionalPath),
-			NetworkFailureWarn: testCase.NetworkFailureWarn,
 		})
 	}
 	sort.Slice(selected, func(i, j int) bool { return selected[i].ID < selected[j].ID })
@@ -225,6 +223,11 @@ func finalizeEvidence(
 	if err != nil {
 		report.ValidationCode = validationevidence.CodeContentChangedDuringRun
 		report.ReusableReason = "cannot capture end validation identity: " + err.Error()
+		return
+	}
+	if cfg.Profile == ProfileRelease && startSubject.Reusable && !endSubject.Reusable {
+		report.ValidationCode = validationevidence.CodeContentChangedDuringRun
+		report.ReusableReason = endSubject.ReusableReason
 		return
 	}
 	endSpec, err := EvidenceSpec(cfg)

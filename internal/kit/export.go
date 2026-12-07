@@ -3,6 +3,7 @@ package kit
 import (
 	"archive/zip"
 	"compress/flate"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -51,6 +52,7 @@ type BundleManifest struct {
 	Version       string              `json:"version"`
 	GeneratedAt   time.Time           `json:"generatedAt"`
 	GitCommit     string              `json:"gitCommit"`
+	GitTree       string              `json:"gitTree,omitempty"`
 	GitBranch     string              `json:"gitBranch"`
 	PackageFile   string              `json:"packageFile"`
 	Sha256        string              `json:"sha256"`
@@ -90,7 +92,7 @@ func ExportKit(repo string, entry RegistryKit, manifest Manifest, command Comman
 		outName = entry.ID + "-" + manifest.Version + ".zip"
 	}
 	out := platform.RepoPath(repo, filepath.ToSlash(filepath.Join(".aicoding", "packages", outName)))
-	sha, err := exportArchive(repo, out, files, nil)
+	sha, err := exportArchive(repo, out, files, nil, nil)
 	if err != nil {
 		result.OK, result.Status = false, "failed"
 		return result, err
@@ -117,6 +119,19 @@ func ValidateExportCommand(repo string, entry RegistryKit, manifest Manifest, co
 }
 
 func ExportBundle(repo string, version string) (PackageResult, error) {
+	return exportBundle(context.Background(), repo, version, "")
+}
+
+// ExportReleaseBundle publishes the working files only while they match the
+// index tree selected by Release verification. Direct export accepts snapshots.
+func ExportReleaseBundle(ctx context.Context, repo, version, treeOID string) (PackageResult, error) {
+	if treeOID == "" || strings.HasPrefix(treeOID, "-") {
+		return PackageResult{}, errors.New("release export requires a selected index tree")
+	}
+	return exportBundle(ctx, repo, version, treeOID)
+}
+
+func exportBundle(ctx context.Context, repo, version, releaseTree string) (PackageResult, error) {
 	if version == "" {
 		version = readConfigVersion(repo)
 	}
@@ -131,10 +146,31 @@ func ExportBundle(repo string, version string) (PackageResult, error) {
 	out := platform.RepoPath(repo, filepath.ToSlash(filepath.Join("dist", name)))
 	manifestFile := out + ".manifest.json"
 	shaFile := out + ".sha256"
-	commit, _ := gitx.Run(repo, "rev-parse", "HEAD")
-	branch, _ := gitx.Run(repo, "branch", "--show-current")
-	manifest := BundleManifest{SchemaVersion: 1, Name: "AiCoding", Version: version, GeneratedAt: time.Now().UTC(), GitCommit: strings.TrimSpace(commit), GitBranch: strings.TrimSpace(branch), PackageFile: filepath.Base(out)}
-	sha, err := exportArchive(repo, out, files, &manifest)
+	branch, _ := gitx.RunContext(ctx, repo, "branch", "--show-current")
+	manifest := BundleManifest{SchemaVersion: 1, Name: "AiCoding", Version: version, GeneratedAt: time.Now().UTC(), GitBranch: strings.TrimSpace(branch), PackageFile: filepath.Base(out)}
+	var beforePublish func() error
+	if releaseTree == "" {
+		// Direct export retains its worktree snapshot and HEAD metadata.
+		commit, _ := gitx.Run(repo, "rev-parse", "HEAD")
+		manifest.GitCommit = strings.TrimSpace(commit)
+	} else {
+		head, err := gitx.RunContext(ctx, repo, "rev-parse", "HEAD", "HEAD^{tree}", releaseTree+"^{tree}")
+		if err != nil {
+			return PackageResult{}, fmt.Errorf("resolve release source metadata: %w", err)
+		}
+		ids := strings.Fields(head)
+		if len(ids) != 3 || ids[2] != releaseTree {
+			return PackageResult{}, fmt.Errorf("invalid release tree OID %q", releaseTree)
+		}
+		manifest.GitTree = releaseTree
+		if ids[1] == releaseTree {
+			manifest.GitCommit = ids[0]
+		}
+		// FRESH verifies before export. Recheck after reading files and before
+		// replacing the last successful ZIP and sidecars.
+		beforePublish = func() error { return checkReleaseWorktree(ctx, repo, releaseTree) }
+	}
+	sha, err := exportArchive(repo, out, files, &manifest, beforePublish)
 	if err != nil {
 		return PackageResult{}, err
 	}
@@ -270,7 +306,7 @@ func simpleGlob(pattern, rel string) bool {
 func globRegex(pattern string) string { return strings.ReplaceAll(pattern, "**", "*") }
 
 // Stage the complete export before replacing any visible output.
-func exportArchive(repo, out string, rels []string, manifest *BundleManifest) (_ string, err error) {
+func exportArchive(repo, out string, rels []string, manifest *BundleManifest, beforePublish func() error) (_ string, err error) {
 	dir, name := filepath.Dir(out), filepath.Base(out)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -302,6 +338,11 @@ func exportArchive(repo, out string, rels []string, manifest *BundleManifest) (_
 			return "", err
 		}
 		sidecars = append(sidecars, ".manifest.json")
+	}
+	if beforePublish != nil {
+		if err := beforePublish(); err != nil {
+			return "", err
+		}
 	}
 	if err := publishArchive(stage, out, sidecars); err != nil {
 		return "", err

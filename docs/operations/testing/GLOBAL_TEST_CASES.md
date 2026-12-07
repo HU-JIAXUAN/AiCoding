@@ -16,15 +16,13 @@
 |---|---|---|---|---|
 | BOOT-002 | CLI 基础可用 | `bin/aicoding.exe bootstrap --no-build --json` | 退出码 0，JSON 合法，不重复构建 | REQUIRED |
 
-## 3. GO：Go 单元、并发、race
+## 3. GO：Go 单测、并发与静态分析
 
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
-| GO-001 | Go 行为回归 | Full 使用 `go test ./...`。Release 对 kit、lifecycle、releasegate、validationevidence 执行 `go test -race -vet=all -count=1 -short`；工具链明确不支持 race 时在同一组包运行单测和 vet | 编译、单测、race 或 vet 检出问题时失败 | REQUIRED |
-| GO-002 | race 环境提示 | 仅在 Release 工具链明确不支持 race 时登记原因 | 普通模式 WARN，strict 模式 FAIL | WARN |
+| GO-001 | Go 行为回归 | Full 执行 `go test ./...` | 编译与单测成功 | REQUIRED |
 | GO-004 | CLI 并发只读调用 | 并发运行 C 语言 status/templates/governance lint | 全部退出码 0，无 timeout | REQUIRED |
 | GO-005 | Staticcheck 静态分析 | `go run honnef.co/go/tools/cmd/staticcheck@v0.7.0 ./...` | 零 finding；失败阻断 Full | REQUIRED |
-| GO-006 | Go 漏洞扫描 | Release：`go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./cmd/aicoding ./tools/aicoding-global-tester` | 无可达漏洞；仅可识别的网络失败记 WARN | REQUIRED |
 
 ## 4. C_LANGUAGE_SKILL：C 语言 skill 风格一致性
 
@@ -60,12 +58,12 @@
 
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
-| EXP-001 | Release export zip | `bin/aicoding.exe export --all --zip --json` | 仅 Release 执行；生成 zip/manifest | REQUIRED |
+| EXP-001 | Release 导出 | 从已校验的源码生成 ZIP | 归档、逐文件清单和归档 SHA-256 均已写出 | REQUIRED |
 | EXP-002 | Full export manifest | 进程内 dry-run manifest 校验 | include 均匹配，outputName token 可解析，不生成 ZIP | REQUIRED |
 | FRESH-001 | 发布源码树 | 读取选中的 Git tree，核对发布入口及递归子模块的实际 HEAD、gitlink 和工作区状态 | 报告记录 tree、各子模块路径、commit 和文件数 | REQUIRED |
 | FRESH-003 | Full fresh-clone 契约 | 静态检查 `.gitmodules`、skills gitlink与三个 profile 分支 | 不 clone，契约完整 | REQUIRED |
 
-每周和手动 CI 从 GitHub 检出主仓与固定的递归子模块，从源码构建 CLI 并执行 Release。显式 `fresh-clone --profile Smoke|Full|Release` 仍可独立复验 clone 传输。
+手动发布从源码构建 CLI 并执行 Release。每周与手动审计的 Go 命令见 [CI](../../COMMANDS.md#ci)。显式 `fresh-clone --profile Smoke|Full|Release` 可独立复验 clone 传输。
 
 ## 8. README_DOCS：README 和命令文档治理
 
@@ -113,7 +111,7 @@
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
 | RC-001 | repo-context 扫描与结构验证 | `bin/aicoding.exe lifecycle verify --scope repo-context --json` | 事实快照可构建；已安装时 manifest 结构完整（未安装为空操作通过） | REQUIRED |
-| RC-002 | repo-context 生成计划 | `bin/aicoding.exe lifecycle plan --action install --scope repo-context --json`（Full/Release） | 生成计划可计算且不写盘 | REQUIRED |
+| RC-002 | repo-context 生成计划 | `bin/aicoding.exe lifecycle plan --action install --scope repo-context --json`（Full） | 生成计划可计算且不写盘 | REQUIRED |
 
 ## 13. ADR_REVIEW：Primitive 宪法自评门禁
 

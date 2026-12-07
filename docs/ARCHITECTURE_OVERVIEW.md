@@ -64,14 +64,14 @@ internal/runner     -> ExecutionPlan、snapshot/digest、有界并发、超时�
 internal/registry   -> 规范化 object/catalog snapshot、稳定 digest 与只读 decode
 ```
 
-Full 用 EXP-002 和 FRESH-003 检查导出配置与 fresh-clone 契约。Release 核对选中的 Git tree 及固定的递归子模块，生成真实 ZIP。每周和手动 CI 在干净检出中从源码构建 CLI，在 Release 中校验交付链路的 Go 包、编译产物和安装计划。
+Full 用 EXP-002 和 FRESH-003 检查导出配置与检出契约。Release 依次运行 FRESH-001（所选源码和递归子模块）、GIT-004（发布说明）和 EXP-001（ZIP、清单与 SHA-256）。推送 main 或标签时，hook 核对待推提交对应的收据。每周或手动审计运行 race、vet 和可达漏洞扫描。
 
 `doctor` 只诊断环境和状态；`verify` 只执行静态/结构验证；`test` 独占测试执行；
 `release` 只执行发布结构验证或复用 Release test profile。CI 直接调用
 `test --profile` 或正式 fresh-clone leaf command，不再叠加第二个聚合器。
 
 电机C99算法与Go工程分析复用 `common-control-kit` 资产边界。`MOTOR-001/002` 是唯一test engine的
-Full/Release必需leaf，分别调用独立领域测试；不新增runner、生命周期、状态或报告权威。
+Full 必需项，分别调用独立领域测试；不新增runner、生命周期、状态或报告权威。
 领域JSON描述公式/源码证据，产品测试结论仍由既有 `internal/report` 和验证Receipt拥有。
 
 Validation Evidence 由唯一 test engine 生产，不是第二套测试执行器。它以 Git common-dir

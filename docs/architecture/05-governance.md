@@ -25,7 +25,7 @@ Status: Derived View（派生视图）
 | `docsync staged\|all\|ci\|release` | hook / CI / 发布 | 风险文件变更必须携带文档更新；并拒绝手改 README/`docs/CAPABILITIES.md` 能力生成索引。 |
 | Style | pre-commit / 手动 | `.clang-format` + C Kit 的 `fmt`/`check`（[01](01-system-architecture.md) §6.7）。 |
 | Template | GitHub 侧 | `.github/` Issue 表单、PR 模板、`RELEASE_TEMPLATE.md` + `verify release-notes` 机器校验。 |
-| CI | push / PR / 每周 / 手动 | `.github/workflows/aicoding-ci.yml`：push/PR 跑 Smoke；每周/手动跑 Release，并以独立 clean-clone Full leaf command 执行临时 clone 中的 `go test ./...`。 |
+| CI | push / PR / 每周 / 手动 | PR 和 push 运行 Full，手动 Release 生成发布包，每周或手动审计执行 Go race、vet 和可达漏洞扫描。 |
 
 ## 2. Hook 设计原则
 

@@ -42,7 +42,7 @@ func TestExportArchivePublishesMatchingChecksums(t *testing.T) {
 		}
 	}
 	out := filepath.Join(repo, "dist", "bundle.zip")
-	sha, err := exportArchive(repo, out, names, &BundleManifest{})
+	sha, err := exportArchive(repo, out, names, &BundleManifest{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestExportArchiveFailurePreservesPreviousPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"missing", "file.txt"} {
-		if _, err := exportArchive(repo, out, []string{name}, &BundleManifest{}); err == nil {
+		if _, err := exportArchive(repo, out, []string{name}, &BundleManifest{}, nil); err == nil {
 			t.Fatalf("expected export of %s to fail", name)
 		}
 		for _, file := range []string{"bundle.zip", "bundle.zip.sha256"} {
@@ -113,7 +113,7 @@ func TestExportArchiveFailurePreservesPreviousPackage(t *testing.T) {
 	if err := os.Remove(out + ".manifest.json"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := exportArchive(repo, out, []string{"file.txt"}, &BundleManifest{}); err != nil {
+	if _, err := exportArchive(repo, out, []string{"file.txt"}, &BundleManifest{}, nil); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 	paths, err := filepath.Glob(filepath.Join(repo, ".export-*"))
@@ -234,5 +234,56 @@ func TestParallelExportMatchesSerialZipAndManifest(t *testing.T) {
 	}
 	if remaining, err := os.ReadDir(stage); err != nil || len(remaining) != 0 {
 		t.Fatalf("unreleased temporary ZIPs: %v, %v", remaining, err)
+	}
+}
+
+func TestExportReleaseBundleBindsSelectedIndex(t *testing.T) {
+	repo := t.TempDir()
+	initKitTestGitRepo(t, repo)
+	path := filepath.Join(repo, "entry.txt")
+	materializeWrite(t, filepath.Join(repo, ".gitattributes"), "entry.txt text eol=crlf\n")
+	materializeWrite(t, path, "original\r\n")
+	pinGit(t, repo, "add", ".")
+	pinGit(t, repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "base")
+	head := strings.TrimSpace(pinGit(t, repo, "rev-parse", "HEAD"))
+	tree := strings.TrimSpace(pinGit(t, repo, "rev-parse", "HEAD^{tree}"))
+	ctx := context.Background()
+	readManifest := func(result PackageResult, err error) BundleManifest {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := os.ReadFile(result.ManifestFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest BundleManifest
+		if err := json.Unmarshal(body, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		return manifest
+	}
+	clean := readManifest(ExportReleaseBundle(ctx, repo, "test", tree))
+	if clean.GitCommit != head || clean.GitTree != tree {
+		t.Fatalf("committed source identity: %+v", clean)
+	}
+	materializeWrite(t, path, "staged\r\n")
+	pinGit(t, repo, "add", "entry.txt")
+	index := strings.TrimSpace(pinGit(t, repo, "write-tree"))
+	staged := readManifest(ExportReleaseBundle(ctx, repo, "test", index))
+	if staged.GitCommit != "" || staged.GitTree != index || staged.Files[1].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("staged\r\n"))) {
+		t.Fatalf("staged source identity or checkout bytes: %+v", staged)
+	}
+	materializeWrite(t, path, "unstaged\r\n")
+	if _, err := ExportReleaseBundle(ctx, repo, "test", index); err == nil || !strings.Contains(err.Error(), "unstaged tracked change") {
+		t.Fatalf("release accepted a changed checkout: %v", err)
+	}
+	prior, err := os.ReadFile(filepath.Join(repo, "dist", staged.PackageFile))
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(prior)) != staged.Sha256 {
+		t.Fatalf("rejected release changed the previous ZIP: %v", err)
+	}
+	direct := readManifest(ExportBundle(repo, "test"))
+	if direct.GitCommit != head || direct.GitTree != "" || direct.Files[1].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("unstaged\r\n"))) {
+		t.Fatalf("direct export snapshot changed: %+v", direct)
 	}
 }

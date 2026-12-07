@@ -26,7 +26,8 @@ Status: Accepted and Frozen
 ### 2.2 测试三档语义
 
 - **冻结面**：Smoke/Full/Release 三个 profile 的副作用边界
-  （Smoke/Full 不启动可见外部工具，Release 才执行真实桌面回归）。
+  （Smoke 做本地快速检查，Full 验证开发行为，Release 核对发布输入并生成交付物）。
+  桌面组件的可见应用回归通过该组件的显式专项命令运行。见 [ADR 0016](../decisions/0016-release-deliverables.md)。
 - **规则**：不新增第四档。新的验证需求以 registry 条目进入三档之内；
   档位语义变化必须通过 ADR。
 - **理由**：三档已被 CI、组件 manifest、测试引擎与文档四方引用，变化点已稳定。

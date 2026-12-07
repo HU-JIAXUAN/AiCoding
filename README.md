@@ -108,7 +108,7 @@ go run ./cmd/aicoding bootstrap --json && .\bin\aicoding.exe provision --json
 
 ## 当前架构
 
-`test` 默认快速 Smoke；Full 运行单测、Staticcheck 与领域验证，Release 再执行 race、vet、漏洞扫描与发布验证。Smoke/Full 可直接验证未提交的开发工作区，脏结果不复用；Release 保留显式脏树诊断开关。`doctor perf` 按需运行。
+`test` 默认运行 Smoke。PR 和 push 运行 Full，覆盖 Go 单测、Staticcheck、安装和领域行为。手动 Release 核对源码与发布说明，每次生成 ZIP、清单和 SHA-256。每周或手动审计运行 race、vet 和可达漏洞扫描。
 
 `Go CLI` 是唯一正式产品入口：`lifecycle` 管理能力，`doctor --all` / `verify --profile` / `test --profile` 产生分级结论，`release verify|gate` 守住发布。Taskfile 只做短路由，PowerShell/Python 只保留专项边界。完整分层见[架构阅读路径](docs/architecture/README.md)。
 

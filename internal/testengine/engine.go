@@ -22,7 +22,6 @@ import (
 
 	"github.com/JiaxI2/AiCoding/internal/adrreview"
 
-	"github.com/JiaxI2/AiCoding/internal/gitx"
 	"github.com/JiaxI2/AiCoding/internal/kit"
 	"github.com/JiaxI2/AiCoding/internal/validationevidence"
 )
@@ -51,7 +50,6 @@ const (
 	ReuseAuto ReuseMode = "auto"
 
 	staticcheckCommand = "honnef.co/go/tools/cmd/staticcheck@v0.7.0"
-	govulncheckCommand = "golang.org/x/vuln/cmd/govulncheck@v1.6.0"
 )
 
 type Config struct {
@@ -69,22 +67,21 @@ type Config struct {
 	AllowDirty           bool
 	VerifyReuse          bool
 	CommandCatalogDigest string
+	releaseTreeOID       string
 }
 
 type TestCase struct {
-	ID                 string
-	Category           string
-	Title              string
-	Node               string
-	Severity           Severity
-	Profiles           []Profile
-	Kind               string // command, static, concurrent, git-tree
-	Command            []string
-	TimeoutKind        string // normal, long
-	ExpectJSON         bool
-	OptionalPath       string
-	NetworkFailureWarn bool
-	Note               string
+	ID           string
+	Category     string
+	Title        string
+	Node         string
+	Severity     Severity
+	Profiles     []Profile
+	Kind         string // command, static, concurrent, git-tree, release-zip
+	Command      []string
+	TimeoutKind  string // normal, long
+	ExpectJSON   bool
+	OptionalPath string
 }
 
 type Result struct {
@@ -181,14 +178,14 @@ func ParseConfig(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&cfg.Profile, "profile", ProfileFull, "smoke|full|release|manual")
 	fs.IntVar(&timeoutSec, "timeout-sec", 180, "per-command timeout seconds")
 	fs.IntVar(&longTimeoutSec, "long-timeout-sec", 600, "long-command timeout seconds")
-	fs.IntVar(&cfg.Concurrency, "concurrency", 4, "read-only check concurrency; 1 runs Release cases sequentially")
+	fs.IntVar(&cfg.Concurrency, "concurrency", 4, "parallel calls for the Full read-only CLI check")
 	fs.BoolVar(&cfg.Strict, "strict", false, "treat WARN severity command failures as FAIL")
 	fs.BoolVar(&cfg.IncludeMutate, "include-mutating", false, "reserved: include isolated mutating lifecycle tests")
 	fs.BoolVar(&cfg.NoJSONCheck, "no-json-check", false, "disable JSON output validation")
-	fs.StringVar(&reuse, "reuse", string(ReuseAuto), "auto|off")
+	fs.StringVar(&reuse, "reuse", string(ReuseAuto), "auto|off; Release always executes")
 	fs.BoolVar(&cfg.Force, "force", false, "ignore a matching Receipt and execute all selected cases")
 	fs.BoolVar(&cfg.AllowDirty, "allow-dirty", false, "allow execution for a dirty subject; never reusable")
-	fs.BoolVar(&cfg.VerifyReuse, "verify-reuse", false, "execute and audit the conclusion against a matching Receipt")
+	fs.BoolVar(&cfg.VerifyReuse, "verify-reuse", false, "audit cached results for profiles that support reuse")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
@@ -231,6 +228,12 @@ func NormalizeConfig(cfg Config) (Config, error) {
 	}
 	if cfg.Reuse != ReuseOff && cfg.Reuse != ReuseAuto {
 		return cfg, fmt.Errorf("invalid reuse mode %q", cfg.Reuse)
+	}
+	if cfg.Profile == ProfileRelease {
+		if cfg.VerifyReuse {
+			return cfg, fmt.Errorf("--verify-reuse is unavailable for Release; Release always executes")
+		}
+		cfg.Reuse = ReuseOff
 	}
 	if cfg.Force && cfg.VerifyReuse {
 		return cfg, fmt.Errorf("--force and --verify-reuse cannot be combined")
@@ -282,6 +285,15 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	if cfg.Profile == ProfileRelease {
+		if !startSubject.Reusable && !cfg.AllowDirty {
+			return Report{}, &validationevidence.Error{
+				Code: validationevidence.CodeSubjectNotReusable, Message: startSubject.ReusableReason,
+				RequiredAction: "restore a clean checkout or use --allow-dirty for diagnostics",
+			}
+		}
+		cfg.releaseTreeOID = startSubject.TreeOID
+	}
 	if !startSubject.Reusable && cfg.AllowDirty {
 		startSubject.ReusableReason = "dirty execution explicitly allowed; " + startSubject.ReusableReason
 	}
@@ -294,20 +306,17 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, err
 	}
 	var reuseDecision validationevidence.ReuseDecision
-	shouldCheck := cfg.VerifyReuse || cfg.Reuse == ReuseAuto && !cfg.Force
+	reuse := cfg.Reuse == ReuseAuto && !cfg.VerifyReuse && !cfg.Force
+	shouldCheck := cfg.VerifyReuse || reuse
 	if shouldCheck {
 		reuseDecision = evidenceStore.Check(startSubject, startFingerprint)
 	}
-	if cfg.Reuse == ReuseAuto && !cfg.VerifyReuse && !cfg.Force {
+	if reuse {
 		if err := failClosedReuseError(reuseDecision); err != nil {
 			return Report{}, err
 		}
 	}
-	if reuseDecision.Hit && cfg.Reuse == ReuseAuto && !cfg.VerifyReuse && !cfg.Force {
-		reuseDecision = CheckCheckoutReuse(ctx, cfg.Repo, startSubject.TreeOID, reuseDecision)
-		if !reuseDecision.Hit {
-			return Report{}, reuseDecisionError(reuseDecision)
-		}
+	if reuseDecision.Hit && reuse {
 		reused, reuseErr := reusedReport(cfg, testCases, startSubject, startFingerprint, reuseDecision)
 		if reuseErr == nil {
 			if ctx.Err() != nil {
@@ -325,18 +334,18 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if err := os.MkdirAll(filepath.Join(cfg.Out, "logs"), 0o755); err != nil {
 		return Report{}, fmt.Errorf("create output directory: %w", err)
 	}
-	nodePlan, err := buildNodeEvidencePlan(ctx, evidenceStore, startSubject, startFingerprint, cfg, testCases, shouldCheck)
+	nodePlan, err := buildNodeEvidencePlan(evidenceStore, startSubject, startFingerprint, cfg, testCases, shouldCheck)
 	if err != nil {
 		return Report{}, fmt.Errorf("prepare node validation evidence: %w", err)
 	}
-	if cfg.Reuse == ReuseAuto && !cfg.VerifyReuse && !cfg.Force {
+	if reuse {
 		if err := nodePlan.failClosedReuseError(); err != nil {
 			return Report{}, err
 		}
 	}
 	var results []Result
 	executionMode := "executed"
-	if cfg.Reuse == ReuseAuto && !cfg.VerifyReuse && !cfg.Force {
+	if reuse {
 		results = executeWithNodeReuse(ctx, cfg, testCases, nodePlan)
 		if nodePlan.selectedCount > 0 && nodePlan.hitCount == nodePlan.selectedCount {
 			executionMode = "reused"
@@ -349,7 +358,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, fmt.Errorf("digest validation result statuses: %w", err)
 	}
 	summary := summarize(cfg, start, time.Now(), results)
-	if cfg.Reuse == ReuseAuto && !cfg.VerifyReuse && !cfg.Force && nodePlan.selectedCount > 0 {
+	if reuse && nodePlan.selectedCount > 0 {
 		cacheHitRatio := float64(nodePlan.hitCount) / float64(nodePlan.selectedCount)
 		summary.CacheHitRatio = &cacheHitRatio
 	}
@@ -386,6 +395,13 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		testReport.ValidationCode = validationevidence.CodeReuseAuditMismatch
 	}
 	finalizeEvidence(ctx, cfg, testCases, evidenceStore, startSubject, startFingerprint, reuseDecision, nodePlan, &testReport)
+	if cfg.Profile == ProfileRelease && !cfg.AllowDirty && testReport.Summary.Fail == 0 && (testReport.ReceiptID == "" || testReport.ReusableReason != "") {
+		testReport.Results = append(testReport.Results, Result{
+			ID: "EVIDENCE-001", Category: "VALIDATION_EVIDENCE", Title: "发布验证收据",
+			Severity: Required, Status: Fail, ExitCode: 1, Reason: testReport.ReusableReason, Profile: cfg.Profile,
+		})
+		testReport.Summary = summarize(cfg, start, time.Now(), testReport.Results)
+	}
 	if err := Write(cfg.Out, testReport); err != nil {
 		return testReport, err
 	}
@@ -407,33 +423,29 @@ func ExitCode(testReport Report, err error) int {
 }
 
 func runAll(ctx context.Context, cfg Config, tests []TestCase) []Result {
-	return scheduleCases(ctx, cfg, tests, runCase)
-}
-
-func scheduleCases(ctx context.Context, cfg Config, tests []TestCase, run func(context.Context, Config, TestCase) Result) []Result {
-	results := make([]Result, len(tests))
-	var pending sync.WaitGroup
-	for i, tc := range tests {
+	var results []Result
+	var blockedBy string
+	for _, tc := range tests {
 		if err := ctx.Err(); err != nil {
-			results[i] = Result{
+			results = append(results, Result{
 				ID: "ENGINE-001", Category: "TEST_ENGINE", Title: "overall test timeout",
 				Severity: Required, Status: Fail, ExitCode: 1, Reason: err.Error(), Profile: cfg.Profile,
-			}
-			results = results[:i+1]
+			})
 			break
 		}
-		if cfg.Profile == ProfileRelease && cfg.Concurrency > 1 && tc.ID == "GO-001" {
-			slot := &results[i]
-			pending.Add(1)
-			go func() {
-				defer pending.Done()
-				*slot = run(ctx, cfg, tc)
-			}()
+		if cfg.Profile == ProfileRelease && tc.ID == "EXP-001" && blockedBy != "" {
+			results = append(results, Result{
+				ID: tc.ID, Category: tc.Category, Title: tc.Title, Severity: tc.Severity,
+				Status: Skip, Reason: "export blocked by " + blockedBy, Profile: cfg.Profile,
+			})
 			continue
 		}
-		results[i] = run(ctx, cfg, tc)
+		result := runCase(ctx, cfg, tc)
+		results = append(results, result)
+		if result.Status != Pass {
+			blockedBy = tc.ID
+		}
 	}
-	pending.Wait()
 	return results
 }
 
@@ -463,8 +475,8 @@ func runCase(ctx context.Context, cfg Config, tc TestCase) Result {
 		r = runStatic(cfg, tc)
 	case "concurrent":
 		r = runConcurrent(ctx, cfg, tc)
-	case "git-tree":
-		r = runReleaseSource(ctx, cfg, tc)
+	case "git-tree", "release-zip":
+		r = runReleaseCase(ctx, cfg, tc)
 	default:
 		r = runCommand(ctx, cfg, tc)
 	}
@@ -474,30 +486,16 @@ func runCase(ctx context.Context, cfg Config, tc TestCase) Result {
 
 func Registry(cfg Config) []TestCase {
 	bin := aicodingBin(cfg.Repo)
-	goTest := []string{"go", "test"}
-	goTestTitle := "全仓 Go 单元测试"
-	var raceUnavailable string
-	if cfg.Profile == ProfileRelease {
-		goTestTitle = "发布包、安装生命周期、发布门禁和验证收据回归"
-		raceUnavailable = unsupportedRaceTarget(cfg.Repo)
-		if raceUnavailable == "" {
-			goTest = append(goTest, "-race")
-		}
-		goTest = append(goTest, "-vet=all", "-count=1", "-short", "./internal/kit", "./internal/lifecycle", "./internal/releasegate", "./internal/validationevidence")
-	} else {
-		goTest = append(goTest, "./...")
-	}
-	tests := []TestCase{
+	return []TestCase{
 		{ID: "ENV-001", Category: "ENV", Title: "仓库根目录识别", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 
 		{ID: "ENV-005", Category: "ENV", Title: "go.mod 模块路径", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 
-		{ID: "BOOT-002", Category: "BOOTSTRAP", Title: "CLI bootstrap 基础可用", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "bootstrap", "--no-build", "--json"}, ExpectJSON: true},
+		{ID: "BOOT-002", Category: "BOOTSTRAP", Title: "CLI bootstrap 基础可用", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "bootstrap", "--no-build", "--json"}, ExpectJSON: true},
 
-		{ID: "GO-001", Category: "GO", Title: goTestTitle, Node: nodeGo, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: goTest, TimeoutKind: "long"},
+		{ID: "GO-001", Category: "GO", Title: "全仓 Go 单元测试", Node: nodeGo, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{"go", "test", "./..."}, TimeoutKind: "long"},
 		{ID: "GO-004", Category: "GO", Title: "CLI 并发只读调用", Node: nodeGo, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "concurrent", TimeoutKind: "normal", ExpectJSON: true},
 		{ID: "GO-005", Category: "GO", Title: "Staticcheck 静态分析", Node: nodeGo, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{"go", "run", staticcheckCommand, "./..."}, TimeoutKind: "long"},
-		{ID: "GO-006", Category: "GO", Title: "可执行入口及其依赖漏洞扫描", Node: nodeGo, Severity: Required, Profiles: []string{"release"}, Kind: "command", Command: []string{"go", "run", govulncheckCommand, "./cmd/aicoding", "./tools/aicoding-global-tester"}, TimeoutKind: "long", NetworkFailureWarn: true},
 
 		{ID: "CSTYLE-001", Category: "C_LANGUAGE_SKILL", Title: "C 语言 Skill status", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "status", "--json"}, ExpectJSON: true},
 		{ID: "CSTYLE-002", Category: "C_LANGUAGE_SKILL", Title: "C 语言注释模板校验", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "templates", "--json"}, ExpectJSON: true},
@@ -505,11 +503,11 @@ func Registry(cfg Config) []TestCase {
 		{ID: "CSTYLE-004", Category: "C_LANGUAGE_SKILL", Title: "C 语言 staged 检查入口", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "check", "--scope", "staged", "--json"}, ExpectJSON: true},
 		{ID: "CSTYLE-005", Category: "C_LANGUAGE_SKILL", Title: "C 语言 source-of-truth 配置", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 		{ID: "CSTYLE-006", Category: "C_LANGUAGE_SKILL", Title: "C 语言排除目录策略", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
-		{ID: "CSTYLE-007", Category: "C_LANGUAGE_SKILL", Title: "C Kit 快速验证", Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "verify", "--depth", "fast", "--json"}, TimeoutKind: "long", ExpectJSON: true},
+		{ID: "CSTYLE-007", Category: "C_LANGUAGE_SKILL", Title: "C Kit 快速验证", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "verify", "--depth", "fast", "--json"}, TimeoutKind: "long", ExpectJSON: true},
 		{ID: "CSTYLE-008", Category: "C_LANGUAGE_SKILL", Title: "C Kit 资产与参考完整性", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
-		{ID: "MOTOR-001", Category: "MOTOR_CONTROL", Title: "电机工程源码与离散时序工具", Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{"go", "-C", "CodingKit/tools/motor-engineering", "test", "./..."}, TimeoutKind: "long"},
-		{ID: "MOTOR-002", Category: "MOTOR_CONTROL", Title: "C99电机Primitive独立真值与组合仿真", Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{"python", "CodingKit/modules/common/controller/motor/run_tests.py"}, TimeoutKind: "long", ExpectJSON: true},
-		{ID: "SKILL-001", Category: "SKILL", Title: "全部启用 Skill Smoke 验证", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "skill", "verify", "--all", "--profile", "Smoke", "--json"}, TimeoutKind: "long", ExpectJSON: true},
+		{ID: "MOTOR-001", Category: "MOTOR_CONTROL", Title: "电机工程源码与离散时序工具", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{"go", "-C", "CodingKit/tools/motor-engineering", "test", "./..."}, TimeoutKind: "long"},
+		{ID: "MOTOR-002", Category: "MOTOR_CONTROL", Title: "C99电机Primitive独立真值与组合仿真", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{"python", "CodingKit/modules/common/controller/motor/run_tests.py"}, TimeoutKind: "long", ExpectJSON: true},
+		{ID: "SKILL-001", Category: "SKILL", Title: "全部启用 Skill Smoke 验证", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "skill", "verify", "--all", "--profile", "Smoke", "--json"}, TimeoutKind: "long", ExpectJSON: true},
 
 		{ID: "DOC-001", Category: "DOCSYNC", Title: "DocSync CI", Node: nodeDocSync, Severity: Required, Profiles: []string{"smoke"}, Kind: "command", Command: []string{bin, "docsync", "ci", "--json"}, TimeoutKind: "long", ExpectJSON: true},
 		{ID: "DOC-003", Category: "DOCSYNC", Title: "DocSync 全仓校验", Node: nodeDocSync, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{bin, "docsync", "release", "--json"}, TimeoutKind: "long", ExpectJSON: true},
@@ -517,11 +515,10 @@ func Registry(cfg Config) []TestCase {
 
 		{ID: "LIFE-001", Category: "LIFECYCLE", Title: "kit registry 结构", Node: nodeLifecycleReadonly, Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 
-		{ID: "LIFE-007", Category: "LIFECYCLE", Title: "kit lifecycle 结构验证", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "kit", "verify", "--all", "--profile", "Lifecycle", "--json"}, TimeoutKind: "long", ExpectJSON: true},
+		{ID: "LIFE-007", Category: "LIFECYCLE", Title: "kit lifecycle 结构验证", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "kit", "verify", "--all", "--profile", "Lifecycle", "--json"}, TimeoutKind: "long", ExpectJSON: true},
 
 		{ID: "MCP-001", Category: "MCP", Title: "MCP registry inventory", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "mcp", "list", "--json"}, ExpectJSON: true},
 
-		{ID: "EXP-001", Category: "EXPORT", Title: "export zip", Severity: Required, Profiles: []string{"release"}, Kind: "command", Command: []string{bin, "export", "--all", "--zip", "--json"}, TimeoutKind: "long", ExpectJSON: true},
 		{ID: "EXP-002", Category: "EXPORT", Title: "export manifest 静态验证", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "static"},
 		{ID: "FRESH-001", Category: "FRESH_CLONE", Title: "发布源码树与子模块验证", Severity: Required, Profiles: []string{"release"}, Kind: "git-tree", TimeoutKind: "long", ExpectJSON: true},
 		{ID: "FRESH-003", Category: "FRESH_CLONE", Title: "fresh-clone 契约静态验证", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "static"},
@@ -546,8 +543,9 @@ func Registry(cfg Config) []TestCase {
 		{ID: "GIT-002", Category: "GIT_GOVERNANCE", Title: "hooks verify", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "verify", "hooks", "--json"}, ExpectJSON: true},
 		{ID: "GIT-003", Category: "GIT_GOVERNANCE", Title: "repo-text verify", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "verify", "repo-text", "--json"}, ExpectJSON: true},
 		{ID: "GIT-004", Category: "GIT_GOVERNANCE", Title: "release-notes verify", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "verify", "release-notes", "--json"}, ExpectJSON: true},
+		{ID: "EXP-001", Category: "EXPORT", Title: "export zip", Severity: Required, Profiles: []string{"release"}, Kind: "release-zip", TimeoutKind: "long", ExpectJSON: true},
 		{ID: "GIT-005", Category: "GIT_GOVERNANCE", Title: "governance lint", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "governance", "lint", "--json"}, ExpectJSON: true},
-		{ID: "GIT-006", Category: "GIT_GOVERNANCE", Title: "tag audit", Node: nodeGovernance, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "tag", "audit", "--json"}, ExpectJSON: true},
+		{ID: "GIT-006", Category: "GIT_GOVERNANCE", Title: "tag audit", Node: nodeGovernance, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{bin, "tag", "audit", "--json"}, ExpectJSON: true},
 		{ID: "GIT-007", Category: "GIT_GOVERNANCE", Title: ".gitattributes 策略", Node: nodeGovernance, Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 		{ID: "GIT-008", Category: "GIT_GOVERNANCE", Title: "repository layout", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "governance", "layout", "--json"}, ExpectJSON: true},
 		{ID: "GIT-009", Category: "GIT_GOVERNANCE", Title: "reuse governance", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "governance", "reuse", "--json"}, ExpectJSON: true},
@@ -561,27 +559,6 @@ func Registry(cfg Config) []TestCase {
 
 		{ID: "ADR-001", Category: "ADR_REVIEW", Title: "新 Primitive ADR 含 §12 自评", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 	}
-	if raceUnavailable != "" {
-		tests = append(tests, TestCase{ID: "GO-002", Category: "GO", Title: "Go race 工具链不可用",
-			Node: nodeGo, Severity: WarnOnly, Profiles: []Profile{ProfileRelease}, Kind: "static", Note: raceUnavailable})
-	}
-	return tests
-}
-
-// Ask the Go driver about its target without building packages during receipt lookup.
-func unsupportedRaceTarget(repo string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "list", "-race", "-find", "runtime")
-	cmd.Dir = repo
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		message := strings.TrimSpace(string(output))
-		if strings.HasPrefix(message, "go: -race requires cgo") || strings.HasPrefix(message, "-race is not supported on ") {
-			return message
-		}
-	}
-	return ""
 }
 
 func validateRegistryTitles(testCases []TestCase) error {
@@ -698,10 +675,6 @@ func runCommand(parent context.Context, cfg Config, tc TestCase) Result {
 	} else {
 		r.Reason = "command failed"
 	}
-	if r.Status == "" && tc.NetworkFailureWarn && isNetworkFailure(stdout.String()+"\n"+stderr.String()) {
-		r.Status = Warn
-		r.Reason = "network-dependent command failed: " + err.Error()
-	}
 	if r.Status == "" {
 		if tc.Severity == Required || cfg.Strict {
 			r.Status = Fail
@@ -718,81 +691,42 @@ func runCommand(parent context.Context, cfg Config, tc TestCase) Result {
 	return r
 }
 
-func runReleaseSource(parent context.Context, cfg Config, tc TestCase) Result {
+func runReleaseCase(parent context.Context, cfg Config, tc TestCase) Result {
 	setupStarted := time.Now()
-	r := Result{
-		ID: tc.ID, Category: tc.Category, Title: tc.Title, Severity: tc.Severity,
-		Command: "verify release Git tree and recursive submodule checkouts", Profile: cfg.Profile, ExitCode: -1,
-	}
+	r := Result{ID: tc.ID, Category: tc.Category, Title: tc.Title, Severity: tc.Severity, Profile: cfg.Profile}
 	ctx, cancel := context.WithTimeout(parent, timeoutFor(cfg, tc))
 	defer cancel()
-	treeOID, err := gitx.WriteTree(cfg.Repo)
-	setupElapsed := time.Since(setupStarted)
-	if err != nil {
-		r.Status = Fail
-		r.Reason = "cannot resolve validation subject tree: " + err.Error()
-		setResultTiming(&r, 0, setupElapsed, 0, 0)
-		return r
-	}
 
+	setupElapsed := time.Since(setupStarted)
 	executeStarted := time.Now()
-	verified := kit.VerifyReleaseSource(ctx, cfg.Repo, treeOID)
+	var data any
+	var err error
+	if tc.Kind == "git-tree" {
+		r.Command = "verify release Git tree and recursive submodule checkouts"
+		verified := kit.VerifyReleaseSource(ctx, cfg.Repo, cfg.releaseTreeOID)
+		data = verified
+		if !verified.OK {
+			err = errors.New(strings.Join(verified.Errors, "; "))
+		}
+	} else {
+		r.Command = "export release Git tree to ZIP"
+		data, err = kit.ExportReleaseBundle(ctx, cfg.Repo, "", cfg.releaseTreeOID)
+	}
 	executeElapsed := time.Since(executeStarted)
 	persistStarted := time.Now()
-	payload, marshalErr := json.MarshalIndent(verified, "", "  ")
-	if marshalErr == nil {
-		payload = append(payload, '\n')
-	}
-	r.TimedOut = ctx.Err() == context.DeadlineExceeded
+	payload, marshalErr := json.MarshalIndent(data, "", "  ")
 	r.JSONValid = marshalErr == nil
-	if verified.OK && !r.TimedOut && marshalErr == nil {
-		r.Status = Pass
-		r.ExitCode = 0
-		r.Reason = "sourceMode=git-tree Release verification passed"
+	r.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+	err = errors.Join(err, ctx.Err(), marshalErr)
+	if err != nil {
+		r.Status, r.ExitCode, r.Reason = Fail, 1, err.Error()
 	} else {
-		r.ExitCode = 1
-		switch {
-		case r.TimedOut:
-			r.Reason = "Git tree verification timed out"
-		case marshalErr != nil:
-			r.Reason = "Git tree report encoding failed: " + marshalErr.Error()
-		case len(verified.Errors) > 0:
-			r.Reason = strings.Join(verified.Errors, "; ")
-		default:
-			r.Reason = "Git tree verification failed"
-		}
-		if tc.Severity == Required || cfg.Strict {
-			r.Status = Fail
-		} else {
-			r.Status = Warn
-		}
+		r.Status, r.Reason = Pass, "release check passed"
 	}
 	setResultTiming(&r, 0, setupElapsed, executeElapsed, time.Since(persistStarted))
-	stdoutFile, stderrFile, metaFile := writeLogs(cfg, tc.ID, payload, nil, r, marshalErr)
-	r.StdoutFile = stdoutFile
-	r.StderrFile = stderrFile
-	r.MetaFile = metaFile
+	r.StdoutFile, r.StderrFile, r.MetaFile = writeLogs(cfg, tc.ID, payload, nil, r, err)
 	setResultTiming(&r, 0, setupElapsed, executeElapsed, time.Since(persistStarted))
 	return r
-}
-
-func isNetworkFailure(output string) bool {
-	output = strings.ToLower(output)
-	for _, marker := range []string{
-		"dial tcp",
-		"no such host",
-		"temporary failure in name resolution",
-		"tls handshake timeout",
-		"i/o timeout",
-		"connection reset by peer",
-		"connection refused",
-		"proxyconnect tcp",
-	} {
-		if strings.Contains(output, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 func runConcurrent(parent context.Context, cfg Config, tc TestCase) Result {
@@ -900,8 +834,6 @@ func runStatic(cfg Config, tc TestCase) Result {
 		err = requirePaths(cfg.Repo, ".git", "go.mod", "README.md")
 	case "ENV-005":
 		err = checkGoMod(cfg.Repo)
-	case "GO-002":
-		err = errors.New(tc.Note)
 	case "CSTYLE-005":
 		err = requirePaths(cfg.Repo,
 			"config/skills/C语言编程规范/skill.json",
@@ -1620,7 +1552,7 @@ func writeMarkdown(path string, report Report) error {
 	b.WriteString("2. 对 `WARN` 用例，结合本机环境判断是否属于工具链、网络或可选能力问题。\n")
 	b.WriteString("3. C 语言风格一致性重点查看 `C_LANGUAGE_SKILL` 区域和对应 stdout。\n")
 	b.WriteString("4. DocSync 与 README 治理重点查看 `DOCSYNC`、`README_DOCS` 区域。\n")
-	b.WriteString("5. Full 的全仓 Go 单元测试和 Release 的交付回归见 `GO-001`。Release 的 race 环境警告见 `GO-002`，可执行入口及依赖漏洞扫描见 `GO-006`。\n")
+	b.WriteString("5. Full 的全仓 Go 单元测试见 `GO-001`。Release 依次验证源码树与子模块（`FRESH-001`）、发布说明（`GIT-004`），然后导出 ZIP（`EXP-001`）。\n")
 
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)

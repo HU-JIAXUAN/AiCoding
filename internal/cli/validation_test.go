@@ -249,17 +249,18 @@ func TestDevelopmentTestDefaultsAndReleaseDirtyBoundary(t *testing.T) {
 		args       []string
 		profile    string
 		allowDirty bool
+		reuse      testengine.ReuseMode
 	}{
-		{nil, "smoke", true},
-		{[]string{"--profile", "Smoke"}, "smoke", true},
-		{[]string{"--profile", "Full"}, "full", true},
-		{[]string{"--profile", "Release"}, "release", false},
-		{[]string{"--profile", "Release", "--allow-dirty"}, "release", true},
+		{nil, "smoke", true, testengine.ReuseAuto},
+		{[]string{"--profile", "Smoke"}, "smoke", true, testengine.ReuseAuto},
+		{[]string{"--profile", "Full"}, "full", true, testengine.ReuseAuto},
+		{[]string{"--profile", "Release"}, "release", false, testengine.ReuseOff},
+		{[]string{"--profile", "Release", "--allow-dirty", "--reuse", "auto"}, "release", true, testengine.ReuseOff},
 	} {
 		if result, err := runTest(tc.args, time.Now()); err != nil || !result.OK {
 			t.Fatalf("runTest(%v) = %#v, %v", tc.args, result, err)
 		}
-		if captured.Profile != tc.profile || captured.AllowDirty != tc.allowDirty || captured.Reuse != testengine.ReuseAuto {
+		if captured.Profile != tc.profile || captured.AllowDirty != tc.allowDirty || captured.Reuse != tc.reuse {
 			t.Fatalf("runTest(%v) config = %#v", tc.args, captured)
 		}
 	}
@@ -283,6 +284,7 @@ func TestValidationCommandRejectsRemovedAndInvalidForms(t *testing.T) {
 	for _, args := range [][]string{
 		{"--profile", "Smoke", "--reuse", "always"},
 		{"--profile", "Smoke", "--force", "--verify-reuse"},
+		{"--profile", "Release", "--verify-reuse"},
 	} {
 		if _, err := runTest(args, time.Now()); err == nil {
 			t.Fatalf("test accepted invalid evidence flags %v", args)

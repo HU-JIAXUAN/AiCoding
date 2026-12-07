@@ -1,7 +1,6 @@
 # AiCoding 全局功能测试计划
 
-默认 `test` 运行 Smoke；Full 做开发完整回归，Release 增加 race、vet、漏洞和发布验证。
-Smoke/Full 接受脏开发树，但脏结果不签发 Receipt。每档只执行一次 DocSync；性能探针按需运行。
+默认 Smoke 检查本地配置。Full 验证开发行为。Release 检查交付源码与发布说明，并生成 ZIP、清单和 SHA-256。
 
 ## 1. 测试目标
 
@@ -20,17 +19,15 @@ Smoke/Full 接受脏开发树，但脏结果不签发 Receipt。每档只执行�
 ## 2. 测试原则
 
 - **官方入口统一在 Go CLI**：`bin\aicoding.exe test --profile Smoke|Full|Release --json` 和 `bin\aicoding.exe test latest`。
-- **三档语义冻结**：Smoke/Full 不启动可见外部工具，Release 才执行真实桌面回归；演进规则见 [契约冻结与获取/激活边界](../../architecture/FREEZE_AND_ACQUISITION_BOUNDARY.md)。
+- 三档的职责见[契约冻结与获取/激活边界](../../architecture/FREEZE_AND_ACQUISITION_BOUNDARY.md)。
 - **所有命令必须有超时**：测试驱动使用 `context.WithTimeout`，禁止无限等待。
 - **优先非破坏性测试**：默认只跑 plan/check/gate/export，不直接修改用户全局状态。
 - **结果可追溯**：每个用例保留原始 stdout/stderr、耗时、退出码、判定依据。
 - 成功运行写完报告后按 `test-results` 保留规则清理旧报告。失败或取消的运行保留现场。validation report 只有在无 Receipt/alias 引用时才可清理。详见[本地生成物观测与保留](../../COMMANDS.md#本地生成物观测与保留)。
-- **CI 触发范围**：PR 和 push 通过 `smoke` job 执行一次 Full。每周和手动触发通过 `release-gate` 执行面向发布产物的 Release，在同一台 runner 上从源码构建和上传。常规 Full 和 Release 各自上传 `test-results/` artifact。
+- PR 和 push 运行 Full。手动发布在新 runner 从源码构建，运行 Release 并上传 ZIP 三件套和检查报告。每周执行独立的 Go 审计。
 - **验证绑定内容**：成功运行可把 PASS 结论绑定到 Git Tree 与验证语义；commit message amend 不失效，tracked/untracked/submodule 脏状态 fail-closed。
-- **复用可审计**：默认使用 `--reuse auto`；ADR 0014 依据 main 远端三棵不同 Tree 的 3/3 off seed + `--verify-reuse` audit 完成独立晋级。只有完整 identity 与 Receipt/报告完整性全部通过才命中；损坏 store 非零退出，普通 miss 才真跑并发布新 Receipt。显式 off/force/audit 语义不变。
-- **节点复用是私有加速层**：整树 Receipt miss 后可按 Registry 节点复用；节点 Receipt 不进入 alias、push gate 或公共 CLI 列表，整树 Receipt 仍是唯一外部凭证。
-- **工具链安全**：Full 运行 Staticcheck v0.7.0，Release 另运行 govulncheck v1.6.0；Staticcheck finding 与真实漏洞均为 REQUIRED，只有 govulncheck 可识别的网络访问失败可降级为 WARN。
-- Release 的 GO-001 校验打包、安装、发布门禁及收据，在单测中执行 race 和 vet。工具链报告无法运行 race 时，在同一组包运行单测与 vet 并记录原因。
+- Smoke 和 Full 可按整树或节点复用结果。Release 每次实跑，只记录供推送校验的整树收据。
+- Full 运行 Staticcheck。每周或手动审计分别执行 race 与完整 vet、可达漏洞扫描。执行失败会在 Actions 日志中标出。
 - **测试夹具并行边界**：CLI、Kit、Validation Evidence 与 Test Engine 的包测试各由
   `TestMain` 一次建立只读 Git 模板，测试复制到自己的 `t.TempDir`；只有不调用
   `os.Chdir`、不写进程环境且不修改包级注入点的测试可使用 `t.Parallel()`。CLI 外部路由
@@ -47,7 +44,7 @@ Smoke/Full 接受脏开发树，但脏结果不签发 Receipt。每档只执行�
 | L1 快速命令 | 执行基础 CLI 命令，验证 JSON 和退出码 | bootstrap no-build、doctor、verify、`test --profile Smoke` |
 | L2 功能门禁 | 执行唯一 Registry 中的功能域 gate | docsync、governance、export manifest、lifecycle plan |
 | L3 并发/一致性 | 验证 ExecutionPlan 稳定摘要、并发执行只读命令或 race 检查 | runner/catalog unit tests、`go test -race`、并发 C 语言 status/templates |
-| L4 发布验证 | 从固定源码构建，校验递归 gitlink，导出真实 ZIP | 每周和手动 CI 的 Release |
+| L4 发布验证 | 从固定源码构建，校验递归 gitlink，导出真实 ZIP | 手动 Release |
 
 ## 4. 测试数据
 
@@ -76,11 +73,11 @@ Smoke/Full 接受脏开发树，但脏结果不签发 Receipt。每档只执行�
 | `reusable` | 本次报告能否生成或继续引用 PASS Receipt |
 | `reusableReason` | 不可复用的稳定原因，例如 dirty 或执行期间内容漂移 |
 
-### 4.1 节点 Receipt 分组
+### 4.1 Smoke 和 Full 的节点 Receipt 分组
 
 | 节点 | Registry 用例 | 输入范围与失效语义 |
 |---|---|---|
-| `go` | GO-001…006 | `*.go`、`go.mod`、`go.sum`、任意 `testdata/`；Go 输入变化即失效 |
+| `go` | GO-001、004、005 | `*.go`、`go.mod`、`go.sum`、任意 `testdata/`；Go 输入变化即失效 |
 | `docsync` | DOC-001/002/004 | 根 README/CHANGELOG、`docs/`、DocSync/Test Registry/报告/CLI 实现及 DocSync kit 配置 |
 | `governance` | GIT-002…009 | Go、根文档、`.github/`、`docs/`、`config/` 与根治理文件 |
 | `lifecycle-readonly` | LIFE-001…007、RC-001/002 | Go、`config/`、`CodingKit/` 与 `Taskfile.yml` |
@@ -99,7 +96,7 @@ Receipt；`--reuse auto` 可部分复用；`--verify-reuse` 始终真实执行�
 - Task `ensure-bin` 通过 checksum 在输入变化时生成 `bin/aicoding.exe`；BOOT-002/003 验证 CLI 与静态前置条件且不重复构建。
 - 本地配置、CLI、文档和治理检查通过；`doctor --all`、`doctor perf` 的机器状态诊断按需执行。
 - `test --profile Smoke --json` 成功。
-- C 语言 status/templates 成功；C Kit 编译和行为验证由 Full/Release 执行。
+- C 语言 status/templates 成功；C Kit 编译和行为验证由 Full 执行。
 - README/COMMANDS/C 语言 文档存在且包含必要入口。
 - Git hooks/repo-text 至少可执行或给出明确失败原因。
 
@@ -107,12 +104,12 @@ Receipt；`--reuse auto` 可部分复用；`--verify-reuse` 始终真实执行�
 
 - `MOTOR-001` 执行有界工程解析、PWM/ADC/Shadow、采样拓扑与反馈年龄的Go回归。
 - `MOTOR-002` 用主机GCC在O0/O2编译唯一C99模块，与独立Golden/离散对象交叉验证；
-  包含单/双/三电阻、无效样本、参数变化和组合限压恢复。两项均为Full/Release必需项，
+  包含单/双/三电阻、无效样本、参数变化和组合限压恢复。两项均为 Full 必需项，
   不操作设备，不能产生目标构建或实机WCET通过声明。
 
 - Smoke 全部通过。
 - `go test ./...` 成功。
-- GO-005 Staticcheck 零告警；Release 的 GO-006 对两个可执行入口和依赖检查可达漏洞，网络访问失败须保留可诊断 WARN。
+- GO-005 Staticcheck 零告警。
 - DocSync 全仓校验成功，只执行一次。
 - lifecycle install/update/uninstall plan 成功。
 - EXP-002 export manifest 静态验证成功，且 Full 不创建 ZIP。
@@ -123,23 +120,20 @@ Receipt；`--reuse auto` 可部分复用；`--verify-reuse` 始终真实执行�
 
 ### 5.3 Release 通过标准
 
-- 从源码构建后校验 bootstrap、Go 行为与已知漏洞、随包 C/电机模块、启用的 Skill 和 kit 生命周期计划。
-- 核对发布说明与 tag 策略，生成完整 ZIP、SHA-256 和文件清单。代码风格样例、文档与开发治理检查归入 Full。
-- `test --profile Release --json` 成功，且 Release gate 不递归回调 test CLI。
-- GO-001 对交付链路的四个 Go 包执行短模式单测、race 和 vet。Full 执行递归检出故障夹具，Release 用 FRESH-001 核对真实检出；显式单并发时所有项目按顺序执行。工具链明确不支持 race 时，GO-002 报告原因，strict 会阻断发布。
-- FRESH-001 从验证主体的 Git tree 检查发布入口、递归 gitlink、对应检出的 HEAD 和子模块工作区状态。
-- release notes/tag policy/release policy 对齐检查通过。
+1. FRESH-001 核对所选源码树、发布入口、递归子模块的 gitlink、实际 HEAD 和工作区状态。
+2. GIT-004 校验发布说明结构。
+3. 前两项通过后，EXP-001 生成 ZIP、逐文件清单与归档 SHA-256。重新发布会重新生成三件套。
 
-### 5.4 定期干净检出
+### 5.4 独立审计
 
-每周和手动 CI 在空 Go 缓存上并行编译 CLI 依赖、检出固定子模块，随后链接 CLI 并运行 Release。每周与手动勾选 `audit` 时，在发布包上传后执行收据审计与 Doctor 性能检查。显式 `fresh-clone --profile Full --json` 可独立复验传输和构建。
+每周审计对交付包运行 race 与完整 vet，对两个 Go 入口运行可达漏洞扫描。手动发布时也可选择上传后运行审计。具体命令见 [CI](../../COMMANDS.md#ci)。`doctor perf` 与 `fresh-clone` 保留为按需诊断。
 
 ## 6. 风险与边界
 
 | 风险 | 处理 |
 |---|---|
 | 本机未安装 Task | Task 为可选短路由；自动 profile 不检查或安装，不产生警告 |
-| `go test -race` 受 CGO/系统工具链影响 | 标记 WARN，但保留日志 |
+| `go test -race` 受 CGO/系统工具链影响 | 审计步骤报告失败，并保留工具链日志 |
 | Release 的递归子模块缺失、HEAD 错误或有工作区改动 | FRESH-001 失败并给出子模块路径和原因 |
 | 显式/周期性 fresh-clone 需要网络 | 公共命令报告失败并保留登记后的 `aicoding-fresh-clone-*` 现场；不把网络成本绑回 Release Registry |
 | lifecycle install/update/uninstall 可能改用户状态 | 默认只执行 plan |
@@ -156,7 +150,7 @@ Receipt；`--reuse auto` 可部分复用；`--verify-reuse` 始终真实执行�
 2. `C_LANGUAGE_SKILL` 区域：是否能证明 C/H 风格检查可重复执行。
 3. `DOCSYNC` 区域：README 与文档同步是否真正通过。
 4. `LIFECYCLE` 区域：外部 skill/kit plan 是否能稳定输出 JSON。
-5. `GO` 区域：并发只读命令是否稳定，race 是否可运行。
+5. Full 报告中的 `GO` 区域记录单测和并发只读命令。race 结果见 Actions 审计日志。
 6. `PWSH_BOUNDARY` 区域：PowerShell 是否仍超出专项边界。
 
 ## 8. README / leaf skill 文档边界

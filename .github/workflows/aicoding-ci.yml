@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       audit:
-        description: Run the weekly receipt audit and doctor performance check
+        description: Also run the weekly Go race, vet and vulnerability audit
         type: boolean
         default: false
   schedule:
@@ -20,9 +20,8 @@ on:
 
 jobs:
   verify:
-    name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'release-gate' || 'smoke' }}
+    name: ${{ github.event_name == 'schedule' && 'go-audit' || github.event_name == 'workflow_dispatch' && 'release-gate' || 'smoke' }}
     env:
-      RELEASE_RUN: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       AUDIT_RUN: ${{ github.event_name == 'schedule' || inputs.audit == true }}
     runs-on: windows-latest
     steps:
@@ -49,7 +48,7 @@ jobs:
           ssh-key: ${{ secrets.CODEX_SKILLS_DEPLOY_KEY }}
 
       - name: Isolate cold Go caches
-        if: env.RELEASE_RUN == 'true'
+        if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "GOCACHE=$env:RUNNER_TEMP/go-build-release"
@@ -70,7 +69,7 @@ jobs:
           go version
           if ($actual -ne $expected) { throw "effective Go version $actual does not match go.mod toolchain $expected" }
 
-      - name: Initialize recursive submodules and build CLI
+      - name: Initialize recursive submodules and build CLI for Full or Release
         id: build
         shell: bash
         run: |
@@ -83,6 +82,10 @@ jobs:
           git config --global url.git@github.com:HU-JIAXUAN/Codex-Skills.git.insteadOf https://github.com/HU-JIAXUAN/Codex-Skills.git
           git submodule update --init --recursive --depth 1 --jobs 6 &
           checkout_pid=$!
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            wait "$checkout_pid"
+            exit
+          fi
           compile_status=0
           go build ./internal/cli || compile_status=$?
           wait "$checkout_pid"
@@ -91,17 +94,17 @@ jobs:
           go build -o bin/aicoding.exe ./cmd/aicoding
 
       - name: AiCoding Full profile
-        if: env.RELEASE_RUN != 'true'
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         shell: cmd
         run: .\bin\aicoding.exe test --profile Full --json
 
       - name: Release test profile
-        if: env.RELEASE_RUN == 'true'
+        if: github.event_name == 'workflow_dispatch'
         shell: cmd
-        run: .\bin\aicoding.exe test --profile Release --reuse off --json
+        run: .\bin\aicoding.exe test --profile Release --json
 
       - name: Upload verified release package
-        if: env.RELEASE_RUN == 'true'
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: release-package
@@ -112,20 +115,20 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      - name: Audit Release Receipt reuse
-        if: env.AUDIT_RUN == 'true'
-        shell: cmd
-        run: .\bin\aicoding.exe test --profile Release --verify-reuse --json
-
-      - name: Measure doctor performance
-        if: env.AUDIT_RUN == 'true'
-        shell: cmd
-        run: .\bin\aicoding.exe doctor perf --json > test-results\doctor-perf.json
-
       - name: Upload test evidence
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name != 'schedule' && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: ${{ env.RELEASE_RUN == 'true' && 'release-gate-evidence' || 'development-test-evidence' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && 'release-gate-evidence' || 'development-test-evidence' }}
           path: test-results/
           if-no-files-found: error
+
+      - name: Run Go race tests and all vet analyzers on delivery packages
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.AUDIT_RUN == 'true' }}
+        shell: cmd
+        run: go test -race -vet=all -count=1 -short ./internal/kit ./internal/lifecycle ./internal/releasegate ./internal/validationevidence
+
+      - name: Scan shipped Go entry points for reachable vulnerabilities
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.AUDIT_RUN == 'true' }}
+        shell: cmd
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./cmd/aicoding ./tools/aicoding-global-tester

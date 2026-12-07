@@ -16,3 +16,4 @@ Current numbered decisions:
 - [ADR 0014: `--reuse` 默认值晋级为 `auto`](0014-reuse-default-auto.md)
 
 - [ADR 0015: 测试分层瘦身与日常默认入口](0015-lean-test-profiles.md)
+- [ADR 0016 · Release 按交付物验收](0016-release-deliverables.md)
