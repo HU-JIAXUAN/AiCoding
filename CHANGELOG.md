@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- **perf(release)**：将 Release 收敛到随包组件、安装计划、源码与产物检查。打包、安装、发布门禁和收据在同一轮单测中执行 race 和 vet，直接验证 Git 树与递归子模块，流式生成发布 ZIP。CI 复用干净检出，缓存清理为历史失败报告设定保留期限。 / Test the delivery packages with race detection and vet, scan shipped CLI entry points, verify pinned source trees in place, stream ZIP exports and bound retention of generated failure reports.
+- **perf(release)**：将 Release 收敛到随包组件、安装计划、源码与产物检查。打包、安装、发布门禁和收据在同一轮单测中执行 race 和 vet，直接验证 Git 树与递归子模块。检出目录错配时报告两侧路径。发布 ZIP 流式生成。CI 复用干净检出，缓存清理为历史失败报告设定保留期限。 / Test the delivery packages with race detection and vet, scan shipped CLI entry points, verify pinned source trees in place, stream ZIP exports and bound retention of generated failure reports.
 
 - **build(skills)**：将 `CodingKit/agents/skills` 固定到 Codex-Skills `v2026.12.07`（`842f554`）。通过 Marketplace 更新后，可创建配对的 C 源文件和头文件、同步公开接口索引并检查导出声明。 / Pin the Marketplace plugin to Codex-Skills `v2026.12.07` for C file scaffolding, public API indexes and export checks.
 

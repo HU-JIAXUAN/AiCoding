@@ -82,7 +82,7 @@ func (m *SourceManifest) checkTree(ctx context.Context, repo, rev, prefix, expec
 	}
 	rel, err := filepath.Rel(repo, filepath.FromSlash(fields[2]))
 	if err != nil || rel != "." {
-		return fmt.Errorf("Git checkout at %q belongs to %q", repo, fields[2])
+		return fmt.Errorf("checkout at %q belongs to %q", repo, fields[2])
 	}
 	head, tree := fields[0], fields[1]
 	if prefix == "" {
