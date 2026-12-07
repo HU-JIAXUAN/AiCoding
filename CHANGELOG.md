@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **fix(plugin)**：AiCoding 插件跟随 Codex-Skills 提交 `454b191`。更新命令将旧安装迁移到 Codex 的 `local` 目录，按源码提交和内容摘要检查安装结果。 / Follow the pinned Codex-Skills commit and migrate existing installs to the unversioned Codex cache slot.
+
 - **perf(release)**：普通 Release 依次核对源码和递归子模块、验证发布说明、生成 ZIP、清单及 SHA-256。已有收据仍可供 main 和标签推送核对，每次发布都重新出包。Go、C、电机与安装行为由 Full 验证，race、vet 和可达漏洞扫描由每周或手动审计执行。 / Build each release package from verified sources, keep exact-tree push receipts, and run behavioral and security checks separately.
 
 - **perf(ci)**：手动发布在一台 runner 上从源码构建、校验、打包并上传。每周或手动勾选时追加收据审计与性能检查。Release 交付回归与其他检查并行，大包并行压缩后按原顺序写入 ZIP。 / Run cold delivery and optional audits on one runner, overlap delivery checks and preserve ZIP contents with parallel compression.

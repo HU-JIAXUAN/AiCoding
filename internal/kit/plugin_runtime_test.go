@@ -42,6 +42,51 @@ func TestSyncPlatformPluginRefreshesDriftThroughCodexCLI(t *testing.T) {
 	}
 }
 
+func TestSyncUnversionedPluginUsesOnlyCodexLocalSlot(t *testing.T) {
+	repo, codexHome := t.TempDir(), t.TempDir()
+	t.Setenv("CODEX_HOME", codexHome)
+	t.Setenv("AICODING_CODEX_CLI", "fake-codex")
+	manifest, legacyInfo := writePlatformPluginFixture(t, repo)
+	source := filepath.Join(repo, manifest.Paths["pluginRoot"])
+	currentInfo := strings.Replace(legacyInfo, `"pluginVersion":"0.1.0",`, "", 1)
+	mustWritePluginRuntime(t, filepath.Join(source, ".codex-plugin", "plugin.json"), `{"name":"aicoding"}`)
+	mustWritePluginRuntime(t, filepath.Join(source, "BUILDINFO.json"), currentInfo)
+	cache := filepath.Join(codexHome, "plugins", "cache", "aicoding-platform", "aicoding")
+	mustWritePluginRuntime(t, filepath.Join(cache, "0.1.0", "BUILDINFO.json"), legacyInfo)
+	mustWritePluginRuntime(t, filepath.Join(cache, "local.backup", "BUILDINFO.json"), currentInfo)
+	mustWritePluginRuntime(t, filepath.Join(codexHome, "config.toml"), "[plugins.\"aicoding@aicoding-platform\"]\nenabled = true\n")
+
+	local := filepath.Join(cache, "local")
+	before, err := inspectPlatformPlugin(repo, manifest)
+	if err != nil || before.Installed || !before.Drift || before.InstalledPackage != local {
+		t.Fatalf("legacy and backup slots satisfied the new package: %+v, %v", before, err)
+	}
+	previous := codexPluginCommand
+	t.Cleanup(func() { codexPluginCommand = previous })
+	codexPluginCommand = func(_ string, args ...string) ([]byte, error) {
+		if args[1] == "add" {
+			mustWritePluginRuntime(t, filepath.Join(local, "BUILDINFO.json"), currentInfo)
+		}
+		return nil, nil
+	}
+	after, err := syncPlatformPlugin(repo, manifest)
+	if err != nil || !after.Refreshed || !after.Installed || after.Drift || after.InstalledPackage != local || after.PluginVersion != "" {
+		t.Fatalf("unversioned refresh: %+v, %v", after, err)
+	}
+}
+
+func TestUnversionedPluginRequiresSourceCommit(t *testing.T) {
+	repo := t.TempDir()
+	t.Setenv("CODEX_HOME", t.TempDir())
+	manifest, _ := writePlatformPluginFixture(t, repo)
+	source := filepath.Join(repo, manifest.Paths["pluginRoot"])
+	mustWritePluginRuntime(t, filepath.Join(source, ".codex-plugin", "plugin.json"), `{"name":"aicoding"}`)
+	mustWritePluginRuntime(t, filepath.Join(source, "BUILDINFO.json"), `{"pluginName":"aicoding"}`)
+	if _, err := inspectPlatformPlugin(repo, manifest); err == nil || !strings.Contains(err.Error(), "sourceCommit") {
+		t.Fatalf("source without Git identity: %v", err)
+	}
+}
+
 func TestSyncPlatformPluginPreservesDisabledState(t *testing.T) {
 	repo := t.TempDir()
 	codexHome := t.TempDir()

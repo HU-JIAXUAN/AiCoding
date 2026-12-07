@@ -371,7 +371,7 @@ untracked、submodule 或冲突漂移的 INDEX；`--since` 只接受 clean HEAD�
 
 ## Codex Skill 运行时同步
 
-插件更新先比较 released package 与 installed cache 的 `BUILDINFO.json`；发生漂移时通过 Codex 官方 plugin CLI 重装同一 Marketplace plugin，刷新成功后才写 install state：
+AiCoding 通过 `CodingKit/agents/skills` 的 Git 提交固定插件内容。Codex 对省略版本号的插件使用 `local` 缓存目录。更新命令按 `BUILDINFO.json` 的源提交和内容摘要核对安装包，出现差异时通过 Codex Marketplace 重装，成功后记录安装状态。
 
 ```powershell
 bin\aicoding.exe lifecycle plan --action update --scope kit --kit aicoding-platform --json

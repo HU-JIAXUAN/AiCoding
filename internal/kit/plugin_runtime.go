@@ -19,7 +19,6 @@ import (
 
 type pluginBuildInfo struct {
 	PluginName         string `json:"pluginName"`
-	PluginVersion      string `json:"pluginVersion"`
 	SourceCommit       string `json:"sourceCommit"`
 	SourceTag          string `json:"sourceTag"`
 	PackManifestHash   string `json:"packManifestHash"`
@@ -30,8 +29,8 @@ type pluginBuildInfo struct {
 }
 
 type pluginManifest struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
+	Name    string  `json:"name"`
+	Version *string `json:"version"`
 }
 
 type marketplaceManifest struct {
@@ -45,7 +44,7 @@ type PlatformPluginSync struct {
 	PluginID             string           `json:"pluginId"`
 	Marketplace          string           `json:"marketplace"`
 	PluginName           string           `json:"pluginName"`
-	PluginVersion        string           `json:"pluginVersion"`
+	PluginVersion        string           `json:"pluginVersion,omitempty"`
 	SourcePackage        string           `json:"sourcePackage"`
 	InstalledPackage     string           `json:"installedPackage"`
 	SourceBuildInfo      pluginBuildInfo  `json:"sourceBuildInfo"`
@@ -86,8 +85,17 @@ func inspectPlatformPlugin(repo string, manifest Manifest) (PlatformPluginSync, 
 	if err := readPluginJSON(filepath.Join(result.SourcePackage, ".codex-plugin", "plugin.json"), &plugin); err != nil {
 		return result, fmt.Errorf("read plugin manifest: %w", err)
 	}
-	if plugin.Name == "" || plugin.Version == "" {
-		return result, errors.New("plugin manifest requires name and version")
+	if plugin.Name == "" {
+		return result, errors.New("plugin manifest requires name")
+	}
+	// Codex installs .codex-plugin manifests without a version in the "local" slot.
+	cacheSlot := "local"
+	if plugin.Version != nil {
+		result.PluginVersion = strings.TrimSpace(*plugin.Version)
+		if result.PluginVersion == "" {
+			return result, errors.New("plugin manifest version must not be blank")
+		}
+		cacheSlot = result.PluginVersion
 	}
 
 	marketplaceRel := manifest.Paths["marketplace"]
@@ -116,8 +124,11 @@ func inspectPlatformPlugin(repo string, manifest Manifest) (PlatformPluginSync, 
 	if err := readPluginJSON(filepath.Join(result.SourcePackage, "BUILDINFO.json"), &result.SourceBuildInfo); err != nil {
 		return result, fmt.Errorf("read source plugin BUILDINFO.json: %w", err)
 	}
-	if result.SourceBuildInfo.PluginName != plugin.Name || result.SourceBuildInfo.PluginVersion != plugin.Version {
+	if result.SourceBuildInfo.PluginName != plugin.Name {
 		return result, errors.New("source plugin BUILDINFO.json does not match plugin manifest identity")
+	}
+	if plugin.Version == nil && strings.TrimSpace(result.SourceBuildInfo.SourceCommit) == "" {
+		return result, errors.New("unversioned plugin BUILDINFO.json requires sourceCommit")
 	}
 	if result.SourceBuildInfo.DirtySource {
 		return result, errors.New("source plugin BUILDINFO.json reports dirtySource=true")
@@ -129,9 +140,8 @@ func inspectPlatformPlugin(repo string, manifest Manifest) (PlatformPluginSync, 
 	}
 	result.Marketplace = marketplace.Name
 	result.PluginName = plugin.Name
-	result.PluginVersion = plugin.Version
 	result.PluginID = plugin.Name + "@" + marketplace.Name
-	result.InstalledPackage = filepath.Join(codexHome, "plugins", "cache", marketplace.Name, plugin.Name, plugin.Version)
+	result.InstalledPackage = filepath.Join(codexHome, "plugins", "cache", marketplace.Name, plugin.Name, cacheSlot)
 	result.ManualCommand = "codex plugin add " + result.PluginID + " --json"
 	result.DeepLink = "codex://plugins/?marketplacePath=" + url.QueryEscape(marketplacePath)
 
@@ -261,7 +271,6 @@ func comparePluginBuildInfo(source, installed pluginBuildInfo) []string {
 	}
 	fields := []field{
 		{"pluginName", source.PluginName, installed.PluginName},
-		{"pluginVersion", source.PluginVersion, installed.PluginVersion},
 		{"sourceCommit", source.SourceCommit, installed.SourceCommit},
 		{"packManifestHash", source.PackManifestHash, installed.PackManifestHash},
 		{"pluginManifestHash", source.PluginManifestHash, installed.PluginManifestHash},

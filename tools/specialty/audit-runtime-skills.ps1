@@ -113,8 +113,9 @@ function Get-LinkTarget {
 function Compare-PluginBuildInfo {
     param($Source, $Installed)
     $reasons = @()
+    if (-not $Source.sourceCommit) { return @('source plugin BUILDINFO.json is missing sourceCommit') }
     if (-not $Installed) { return @('installed plugin cache is missing BUILDINFO.json') }
-    foreach ($field in @('pluginName','pluginVersion','sourceCommit','packManifestHash','pluginManifestHash','skillsDigest','hooksDigest')) {
+    foreach ($field in @('pluginName','sourceCommit','packManifestHash','pluginManifestHash','skillsDigest','hooksDigest')) {
         if ([string]$Source.$field -ne [string]$Installed.$field) { $reasons += "$field mismatch" }
     }
     if ([bool]$Installed.dirtySource) { $reasons += 'installed BUILDINFO.json reports dirtySource=true' }
@@ -127,13 +128,17 @@ $agentsRoot = Resolve-CodexKitRuntimePath -RepoRoot $repo -PathValue $config.ski
 $codexRoot = Resolve-CodexKitRuntimePath -RepoRoot $repo -PathValue $config.skillRuntime.codexUserRoot
 if (-not $SourceRepository) { $SourceRepository = Resolve-CodexKitConfiguredPath -ConfigSection $config.skillRuntime -RepoRoot $repo }
 $sourceRepository = [System.IO.Path]::GetFullPath($SourceRepository)
-$pluginCache = Join-Path $env:USERPROFILE '.codex\plugins\cache'
+$codexUserDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+$pluginCache = Join-Path $codexUserDir 'plugins\cache'
 $sourcePluginPath = Resolve-CodexKitRuntimePath -RepoRoot $repo -PathValue $config.agents.pluginPath
 $pluginManifestPath = Join-Path $sourcePluginPath '.codex-plugin\plugin.json'
 $sourceBuildInfoPath = Join-Path $sourcePluginPath 'BUILDINFO.json'
 $pluginManifest = if (Test-Path -LiteralPath $pluginManifestPath) { Get-Content -LiteralPath $pluginManifestPath -Raw | ConvertFrom-Json } else { $null }
 $sourcePluginBuildInfo = if (Test-Path -LiteralPath $sourceBuildInfoPath) { Get-Content -LiteralPath $sourceBuildInfoPath -Raw | ConvertFrom-Json } else { $null }
-$installedPluginPath = if ($pluginManifest) { Join-Path $pluginCache (Join-Path 'aicoding-platform\aicoding' ([string]$pluginManifest.version)) } else { $null }
+$installedPluginPath = if ($pluginManifest) {
+    $cacheSlot = if ($pluginManifest.version) { [string]$pluginManifest.version } else { 'local' }
+    Join-Path $pluginCache (Join-Path 'aicoding-platform\aicoding' $cacheSlot)
+}
 $installedBuildInfoPath = if ($installedPluginPath) { Join-Path $installedPluginPath 'BUILDINFO.json' } else { $null }
 $installedPluginBuildInfo = if ($installedBuildInfoPath -and (Test-Path -LiteralPath $installedBuildInfoPath)) { Get-Content -LiteralPath $installedBuildInfoPath -Raw | ConvertFrom-Json } else { $null }
 $pluginDriftReasons = if ($sourcePluginBuildInfo) { @(Compare-PluginBuildInfo -Source $sourcePluginBuildInfo -Installed $installedPluginBuildInfo) } else { @('source plugin BUILDINFO.json is missing') }
