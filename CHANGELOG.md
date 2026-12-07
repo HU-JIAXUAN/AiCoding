@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **fix(skills)**：将 Codex-Skills 固定到 `9f84509`，通过 AiCoding Marketplace 安装或重装即可获得修复后的 C# 文件头索引与 XML 注释检查。 / Pin Codex-Skills at `9f84509` so Marketplace installs and reinstalls use the corrected C# file header index and XML documentation checks.
+
 - **feat(skills)**：将 Codex-Skills 固定到 `4483b6b`，通过 Marketplace 提供 WPF 离线 HTML 原型模板及锁稿后转译为 XAML 的工作流。 / Pins Codex-Skills at `4483b6b` to deliver offline WPF prototyping and the approved HTML-to-XAML workflow through Marketplace.
 
 - **feat(skills)**: 更新 Codex-Skills 子模块至 `706c54f`，发布 C# 仓库初始化、EditorConfig 和 AGENTS.md 规则块维护。 / Refreshes the packaged C# Skill with repository initialization and managed AGENTS.md rules.
