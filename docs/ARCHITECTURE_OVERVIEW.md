@@ -64,7 +64,7 @@ internal/runner     -> ExecutionPlan、snapshot/digest、有界并发、超时�
 internal/registry   -> 规范化 object/catalog snapshot、稳定 digest 与只读 decode
 ```
 
-Full 用 EXP-002 和 FRESH-003 检查导出配置与 fresh-clone 契约。Release 核对选中的 Git tree 及固定的递归子模块，生成真实 ZIP。每周和手动 CI 在干净检出中从源码构建 CLI，在 Release 中执行全仓 Go 单测、race 和 vet。
+Full 用 EXP-002 和 FRESH-003 检查导出配置与 fresh-clone 契约。Release 核对选中的 Git tree 及固定的递归子模块，生成真实 ZIP。每周和手动 CI 在干净检出中从源码构建 CLI，在 Release 中校验交付链路的 Go 包、编译产物和安装计划。
 
 `doctor` 只诊断环境和状态；`verify` 只执行静态/结构验证；`test` 独占测试执行；
 `release` 只执行发布结构验证或复用 Release test profile。CI 直接调用

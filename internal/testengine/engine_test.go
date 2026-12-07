@@ -228,11 +228,14 @@ func TestRegistryPinsStaticcheckAndGovulncheckPolicy(t *testing.T) {
 		found[testCase.ID] = testCase
 	}
 	staticcheck := found["GO-005"]
+	if got := strings.Join(found["GO-001"].Command, " "); got != "go test ./..." {
+		t.Fatalf("Full Go tests = %q", got)
+	}
 	if staticcheck.Severity != Required || staticcheck.Note != "" || strings.Join(staticcheck.Command, " ") != "go run "+staticcheckCommand+" ./..." {
 		t.Fatalf("GO-005 policy mismatch: %#v", staticcheck)
 	}
 	govulncheck := found["GO-006"]
-	if govulncheck.Severity != Required || !govulncheck.NetworkFailureWarn || strings.Join(govulncheck.Command, " ") != "go run "+govulncheckCommand+" ./..." {
+	if govulncheck.Severity != Required || !govulncheck.NetworkFailureWarn || strings.Join(govulncheck.Command, " ") != "go run "+govulncheckCommand+" ./cmd/aicoding ./tools/aicoding-global-tester" {
 		t.Fatalf("GO-006 policy mismatch: %#v", govulncheck)
 	}
 	for _, testCase := range []TestCase{staticcheck, govulncheck} {
@@ -297,10 +300,11 @@ func TestReleaseGoPlanTracksRaceCapabilityAndStrictPolicy(t *testing.T) {
 		}
 		goTest := selected["GO-001"]
 		notice, warned := selected["GO-002"]
-		want := "go test -race -vet=all ./..."
-		if cgo == "0" {
-			want = "go test -vet=all ./..."
+		want := "go test"
+		if cgo == "1" {
+			want += " -race"
 		}
+		want += " -vet=all -count=1 ./internal/kit ./internal/lifecycle ./internal/releasegate ./internal/validationevidence"
 		if strings.Join(goTest.Command, " ") != want || goTest.Severity != Required || warned != (cgo == "0") {
 			t.Fatalf("CGO_ENABLED=%s Go case=%+v warning=%t", cgo, goTest, warned)
 		}

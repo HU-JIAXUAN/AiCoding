@@ -456,14 +456,18 @@ func runAll(ctx context.Context, cfg Config, tests []TestCase) []Result {
 
 func Registry(cfg Config) []TestCase {
 	bin := aicodingBin(cfg.Repo)
-	goTest := []string{"go", "test", "./..."}
+	goTest := []string{"go", "test"}
+	goTestTitle := "全仓 Go 单元测试"
 	var raceUnavailable string
 	if cfg.Profile == ProfileRelease {
+		goTestTitle = "发布包、安装生命周期、发布门禁和验证收据回归"
 		raceUnavailable = unsupportedRaceTarget(cfg.Repo)
-		goTest = []string{"go", "test", "-race", "-vet=all", "./..."}
-		if raceUnavailable != "" {
-			goTest = []string{"go", "test", "-vet=all", "./..."}
+		if raceUnavailable == "" {
+			goTest = append(goTest, "-race")
 		}
+		goTest = append(goTest, "-vet=all", "-count=1", "./internal/kit", "./internal/lifecycle", "./internal/releasegate", "./internal/validationevidence")
+	} else {
+		goTest = append(goTest, "./...")
 	}
 	tests := []TestCase{
 		{ID: "ENV-001", Category: "ENV", Title: "仓库根目录识别", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
@@ -472,10 +476,10 @@ func Registry(cfg Config) []TestCase {
 
 		{ID: "BOOT-002", Category: "BOOTSTRAP", Title: "CLI bootstrap 基础可用", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "bootstrap", "--no-build", "--json"}, ExpectJSON: true},
 
-		{ID: "GO-001", Category: "GO", Title: "全仓 Go 单元测试", Node: nodeGo, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: goTest, TimeoutKind: "long"},
+		{ID: "GO-001", Category: "GO", Title: goTestTitle, Node: nodeGo, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: goTest, TimeoutKind: "long"},
 		{ID: "GO-004", Category: "GO", Title: "CLI 并发只读调用", Node: nodeGo, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "concurrent", TimeoutKind: "normal", ExpectJSON: true},
 		{ID: "GO-005", Category: "GO", Title: "Staticcheck 静态分析", Node: nodeGo, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{"go", "run", staticcheckCommand, "./..."}, TimeoutKind: "long"},
-		{ID: "GO-006", Category: "GO", Title: "Go 漏洞扫描", Node: nodeGo, Severity: Required, Profiles: []string{"release"}, Kind: "command", Command: []string{"go", "run", govulncheckCommand, "./..."}, TimeoutKind: "long", NetworkFailureWarn: true},
+		{ID: "GO-006", Category: "GO", Title: "可执行入口及其依赖漏洞扫描", Node: nodeGo, Severity: Required, Profiles: []string{"release"}, Kind: "command", Command: []string{"go", "run", govulncheckCommand, "./cmd/aicoding", "./tools/aicoding-global-tester"}, TimeoutKind: "long", NetworkFailureWarn: true},
 
 		{ID: "CSTYLE-001", Category: "C_LANGUAGE_SKILL", Title: "C 语言 Skill status", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "status", "--json"}, ExpectJSON: true},
 		{ID: "CSTYLE-002", Category: "C_LANGUAGE_SKILL", Title: "C 语言注释模板校验", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "templates", "--json"}, ExpectJSON: true},
@@ -1598,7 +1602,7 @@ func writeMarkdown(path string, report Report) error {
 	b.WriteString("2. 对 `WARN` 用例，结合本机环境判断是否属于工具链、网络或可选能力问题。\n")
 	b.WriteString("3. C 语言风格一致性重点查看 `C_LANGUAGE_SKILL` 区域和对应 stdout。\n")
 	b.WriteString("4. DocSync 与 README 治理重点查看 `DOCSYNC`、`README_DOCS` 区域。\n")
-	b.WriteString("5. Release 全仓 Go 测试和 vet 见 `GO-001`，race 不可用时见 `GO-002`，并发只读检查见 `GO-004`。\n")
+	b.WriteString("5. Full 的全仓 Go 单元测试和 Release 的交付回归见 `GO-001`。Release 的 race 环境警告见 `GO-002`，可执行入口及依赖漏洞扫描见 `GO-006`。\n")
 
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)

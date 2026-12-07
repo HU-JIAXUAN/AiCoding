@@ -126,13 +126,13 @@ CI 的私有 Skills 检出使用单仓库只读 Deploy Key，并跟随 gitlink �
 |---|---|
 | `bin/aicoding.exe test` | 默认 Smoke：本地配置、CLI、文档与治理检查，不运行全仓 Go 单测或 C Kit 编译。 |
 | `bin/aicoding.exe test --profile Full` | 全仓 Go 单测、Staticcheck、CLI/JSON 与领域集成；DocSync 全仓只执行一次。 |
-| `bin/aicoding.exe test --profile Release` | 在全仓 Go 单测中同时运行 race 和 vet，校验漏洞、随包 C/电机模块、Skills、安装计划、发布说明、源码和 ZIP。 |
+| `bin/aicoding.exe test --profile Release` | 对发布包、安装、发布门禁和收据执行 Go 单测、race 和 vet，校验漏洞、随包 C/电机模块、Skills、安装计划、发布说明、源码和 ZIP。 |
 
 Smoke/Full 默认接受开发工作区，无需重复传 `--allow-dirty --reuse off`；dirty subject 不查询或
 发布可复用 Receipt。Release 仍要求干净 subject，显式 `--allow-dirty` 仅用于不可复用诊断。
 `doctor perf --json` 保留为按需性能诊断，不作为源码验收的自动 Required gate。
 
-Release 的 GO-001 默认运行 `go test -race -vet=all ./...`。若工具链明确不支持 race，则运行 `go test -vet=all ./...`，并由 GO-002 报告原因。strict 模式将该告警视为失败。
+Release 的 GO-001 用 `go test -race -vet=all -count=1` 验证 `internal/kit`、`internal/lifecycle`、`internal/releasegate` 和 `internal/validationevidence`。若工具链明确不支持 race，同一组包继续运行单测和 vet，由 GO-002 报告原因。strict 模式将该告警视为失败。
 
 构建工具链固定为 `go.mod` 的 Go 1.26.11 安全补丁，CI 共享的 `setup-go` 步骤、三份入口 README
 badge 与依赖治理锚点同步；Go 语言最低版本仍为 1.22。升级后重新构建 CLI，再生成该 Tree

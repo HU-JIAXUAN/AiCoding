@@ -30,7 +30,7 @@ Smoke/Full 接受脏开发树，但脏结果不签发 Receipt。每档只执行�
 - **复用可审计**：默认使用 `--reuse auto`；ADR 0014 依据 main 远端三棵不同 Tree 的 3/3 off seed + `--verify-reuse` audit 完成独立晋级。只有完整 identity 与 Receipt/报告完整性全部通过才命中；损坏 store 非零退出，普通 miss 才真跑并发布新 Receipt。显式 off/force/audit 语义不变。
 - **节点复用是私有加速层**：整树 Receipt miss 后可按 Registry 节点复用；节点 Receipt 不进入 alias、push gate 或公共 CLI 列表，整树 Receipt 仍是唯一外部凭证。
 - **工具链安全**：Full 运行 Staticcheck v0.7.0，Release 另运行 govulncheck v1.6.0；Staticcheck finding 与真实漏洞均为 REQUIRED，只有 govulncheck 可识别的网络访问失败可降级为 WARN。
-- Release 的 GO-001 在同一次全仓测试运行中执行 race 和 vet。工具链报告无法运行 race 时，运行全仓单测与 vet 并记录环境告警。
+- Release 的 GO-001 校验打包、安装、发布门禁及收据，在单测中执行 race 和 vet。工具链报告无法运行 race 时，在同一组包运行单测与 vet 并记录原因。
 - **测试夹具并行边界**：CLI、Kit、Validation Evidence 与 Test Engine 的包测试各由
   `TestMain` 一次建立只读 Git 模板，测试复制到自己的 `t.TempDir`；只有不调用
   `os.Chdir`、不写进程环境且不修改包级注入点的测试可使用 `t.Parallel()`。CLI 外部路由
@@ -112,7 +112,7 @@ Receipt；`--reuse auto` 可部分复用；`--verify-reuse` 始终真实执行�
 
 - Smoke 全部通过。
 - `go test ./...` 成功。
-- GO-005 Staticcheck 零告警；Release 的 GO-006 govulncheck 无可达漏洞，网络访问失败须保留可诊断 WARN。
+- GO-005 Staticcheck 零告警；Release 的 GO-006 对两个可执行入口和依赖检查可达漏洞，网络访问失败须保留可诊断 WARN。
 - DocSync 全仓校验成功，只执行一次。
 - lifecycle install/update/uninstall plan 成功。
 - EXP-002 export manifest 静态验证成功，且 Full 不创建 ZIP。
@@ -126,7 +126,7 @@ Receipt；`--reuse auto` 可部分复用；`--verify-reuse` 始终真实执行�
 - 从源码构建后校验 bootstrap、Go 行为与已知漏洞、随包 C/电机模块、启用的 Skill 和 kit 生命周期计划。
 - 核对发布说明与 tag 策略，生成完整 ZIP、SHA-256 和文件清单。代码风格样例、文档与开发治理检查归入 Full。
 - `test --profile Release --json` 成功，且 Release gate 不递归回调 test CLI。
-- GO-001 对全仓执行单测、race 和 vet。工具链明确不支持 race 时，GO-002 报告原因，strict 会阻断发布。
+- GO-001 对交付链路的四个 Go 包执行单测、race 和 vet。工具链明确不支持 race 时，GO-002 报告原因，strict 会阻断发布。
 - FRESH-001 从验证主体的 Git tree 检查发布入口、递归 gitlink、对应检出的 HEAD 和子模块工作区状态。
 - release notes/tag policy/release policy 对齐检查通过。
 

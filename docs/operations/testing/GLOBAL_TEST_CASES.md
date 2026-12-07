@@ -20,11 +20,11 @@
 
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
-| GO-001 | 全仓 Go 单测 | Full 使用 `go test ./...`。Release 使用 `go test -race -vet=all ./...`；工具链明确不支持 race 时使用 `go test -vet=all ./...` | 编译、单测、race 或 vet 检出问题时失败 | REQUIRED |
+| GO-001 | Go 行为回归 | Full 使用 `go test ./...`。Release 对 kit、lifecycle、releasegate、validationevidence 执行 `go test -race -vet=all -count=1`；工具链明确不支持 race 时在同一组包运行单测和 vet | 编译、单测、race 或 vet 检出问题时失败 | REQUIRED |
 | GO-002 | race 环境提示 | 仅在 Release 工具链明确不支持 race 时登记原因 | 普通模式 WARN，strict 模式 FAIL | WARN |
 | GO-004 | CLI 并发只读调用 | 并发运行 C 语言 status/templates/governance lint | 全部退出码 0，无 timeout | REQUIRED |
 | GO-005 | Staticcheck 静态分析 | `go run honnef.co/go/tools/cmd/staticcheck@v0.7.0 ./...` | 零 finding；失败阻断 Full | REQUIRED |
-| GO-006 | Go 漏洞扫描 | Release：`go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...` | 无可达漏洞；仅可识别的网络失败记 WARN | REQUIRED |
+| GO-006 | Go 漏洞扫描 | Release：`go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./cmd/aicoding ./tools/aicoding-global-tester` | 无可达漏洞；仅可识别的网络失败记 WARN | REQUIRED |
 
 ## 4. C_LANGUAGE_SKILL：C 语言 skill 风格一致性
 
