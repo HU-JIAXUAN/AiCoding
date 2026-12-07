@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -194,5 +195,44 @@ func TestExportUsesRawIndexNamesAndRequiresSelectedFiles(t *testing.T) {
 	cmd := CommandDef{Include: []string{name}}
 	if err := ValidateExportCommand(repo, RegistryKit{ID: "test"}, Manifest{}, cmd); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing input in dry run: %v", err)
+	}
+}
+
+func TestParallelExportMatchesSerialZipAndManifest(t *testing.T) {
+	repo, stage := t.TempDir(), t.TempDir()
+	rels := []string{"empty", "含 空格.txt", "binary", "another", "final"}
+	for i, name := range rels {
+		if err := os.WriteFile(filepath.Join(repo, name), bytes.Repeat([]byte{0, byte(i), 0xff}, i*21000), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var serial, parallel bytes.Buffer
+	want := BundleManifest{Files: make([]FileManifestEntry, len(rels))}
+	got := BundleManifest{Files: make([]FileManifestEntry, len(rels))}
+	one := zip.NewWriter(&serial)
+	if err := writeArchiveEntries(repo, rels, &want, one, 0, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := one.Close(); err != nil {
+		t.Fatal(err)
+	}
+	many := zip.NewWriter(&parallel)
+	if err := writeParallelEntries(repo, stage, rels, &got, many, 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := many.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(serial.Bytes(), parallel.Bytes()) || !slices.Equal(want.Files, got.Files) {
+		t.Fatal("parallel export changed the ZIP bytes or manifest")
+	}
+	if err := os.Remove(filepath.Join(repo, rels[1])); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeParallelEntries(repo, stage, rels, &got, zip.NewWriter(io.Discard), 3); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing input did not fail the export: %v", err)
+	}
+	if remaining, err := os.ReadDir(stage); err != nil || len(remaining) != 0 {
+		t.Fatalf("unreleased temporary ZIPs: %v, %v", remaining, err)
 	}
 }

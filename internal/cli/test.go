@@ -43,7 +43,7 @@ func runTestProfile(profile string, args []string, command string, start time.Ti
 	}
 	timeoutSec := fs.Int("timeout-sec", 180, "per-command timeout seconds")
 	longTimeoutSec := fs.Int("long-timeout-sec", 600, "long-command timeout seconds")
-	concurrency := fs.Int("concurrency", 4, "concurrent read-only CLI calls")
+	concurrency := fs.Int("concurrency", 4, "read-only check concurrency; 1 runs Release cases sequentially")
 	runnerTimeoutSec := fs.Int("runner-timeout-sec", 3600, "overall tester process timeout seconds")
 	strictArg := fs.Bool("strict", false, "treat WARN severity command failures as FAIL")
 	noJSONCheckArg := fs.Bool("no-json-check", false, "disable JSON output validation")

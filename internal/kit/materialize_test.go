@@ -41,6 +41,9 @@ func TestExtractTarStreamRejectsPathTraversal(t *testing.T) {
 }
 
 func TestVerifyReleaseSourceChecksRecursiveCheckoutsAgainstSelectedTree(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Full exercises the recursive checkout fault matrix; Release checks the selected tree in FRESH-001")
+	}
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "root")
 	leaf := filepath.Join(t.TempDir(), "leaf")
@@ -171,8 +174,6 @@ func materializeInitRepo(t *testing.T, repo string) {
 		t.Fatal(err)
 	}
 	initKitTestGitRepo(t, repo)
-	materializeGit(t, repo, "config", "user.email", "materialize@example.invalid")
-	materializeGit(t, repo, "config", "user.name", "Materialize Test")
 }
 
 func materializeGit(t *testing.T, repo string, args ...string) string {

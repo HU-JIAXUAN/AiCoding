@@ -181,7 +181,7 @@ func ParseConfig(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&cfg.Profile, "profile", ProfileFull, "smoke|full|release|manual")
 	fs.IntVar(&timeoutSec, "timeout-sec", 180, "per-command timeout seconds")
 	fs.IntVar(&longTimeoutSec, "long-timeout-sec", 600, "long-command timeout seconds")
-	fs.IntVar(&cfg.Concurrency, "concurrency", 4, "concurrent read-only CLI calls")
+	fs.IntVar(&cfg.Concurrency, "concurrency", 4, "read-only check concurrency; 1 runs Release cases sequentially")
 	fs.BoolVar(&cfg.Strict, "strict", false, "treat WARN severity command failures as FAIL")
 	fs.BoolVar(&cfg.IncludeMutate, "include-mutating", false, "reserved: include isolated mutating lifecycle tests")
 	fs.BoolVar(&cfg.NoJSONCheck, "no-json-check", false, "disable JSON output validation")
@@ -407,51 +407,69 @@ func ExitCode(testReport Report, err error) int {
 }
 
 func runAll(ctx context.Context, cfg Config, tests []TestCase) []Result {
-	var results []Result
-	for _, tc := range tests {
-		queueStarted := time.Now()
+	return scheduleCases(ctx, cfg, tests, runCase)
+}
+
+func scheduleCases(ctx context.Context, cfg Config, tests []TestCase, run func(context.Context, Config, TestCase) Result) []Result {
+	results := make([]Result, len(tests))
+	var pending sync.WaitGroup
+	for i, tc := range tests {
 		if err := ctx.Err(); err != nil {
-			results = append(results, Result{
+			results[i] = Result{
 				ID: "ENGINE-001", Category: "TEST_ENGINE", Title: "overall test timeout",
 				Severity: Required, Status: Fail, ExitCode: 1, Reason: err.Error(), Profile: cfg.Profile,
-			})
+			}
+			results = results[:i+1]
 			break
 		}
-		if !profileEnabled(tc, cfg.Profile) {
-			results = append(results, Result{
-				ID: tc.ID, Category: tc.Category, Title: tc.Title, Severity: tc.Severity,
-				Status: Skip, Reason: "not selected by profile", Profile: cfg.Profile,
-			})
+		if cfg.Profile == ProfileRelease && cfg.Concurrency > 1 && tc.ID == "GO-001" {
+			slot := &results[i]
+			pending.Add(1)
+			go func() {
+				defer pending.Done()
+				*slot = run(ctx, cfg, tc)
+			}()
 			continue
 		}
-		if tc.OptionalPath != "" && !exists(filepath.Join(cfg.Repo, tc.OptionalPath)) {
-			status := Skip
-			if tc.Severity == Required {
-				status = Warn
-			}
-			results = append(results, Result{
-				ID: tc.ID, Category: tc.Category, Title: tc.Title, Severity: tc.Severity,
-				Status: status, Reason: "optional path not found: " + tc.OptionalPath, Profile: cfg.Profile,
-			})
-			continue
-		}
-
-		queueElapsed := time.Since(queueStarted)
-		var r Result
-		switch tc.Kind {
-		case "static":
-			r = runStatic(cfg, tc)
-		case "concurrent":
-			r = runConcurrent(ctx, cfg, tc)
-		case "git-tree":
-			r = runReleaseSource(ctx, cfg, tc)
-		default:
-			r = runCommand(ctx, cfg, tc)
-		}
-		addQueueTiming(&r, queueElapsed)
-		results = append(results, r)
+		results[i] = run(ctx, cfg, tc)
 	}
+	pending.Wait()
 	return results
+}
+
+func runCase(ctx context.Context, cfg Config, tc TestCase) Result {
+	queueStarted := time.Now()
+	if !profileEnabled(tc, cfg.Profile) {
+		return Result{
+			ID: tc.ID, Category: tc.Category, Title: tc.Title, Severity: tc.Severity,
+			Status: Skip, Reason: "not selected by profile", Profile: cfg.Profile,
+		}
+	}
+	if tc.OptionalPath != "" && !exists(filepath.Join(cfg.Repo, tc.OptionalPath)) {
+		status := Skip
+		if tc.Severity == Required {
+			status = Warn
+		}
+		return Result{
+			ID: tc.ID, Category: tc.Category, Title: tc.Title, Severity: tc.Severity,
+			Status: status, Reason: "optional path not found: " + tc.OptionalPath, Profile: cfg.Profile,
+		}
+	}
+
+	queueElapsed := time.Since(queueStarted)
+	var r Result
+	switch tc.Kind {
+	case "static":
+		r = runStatic(cfg, tc)
+	case "concurrent":
+		r = runConcurrent(ctx, cfg, tc)
+	case "git-tree":
+		r = runReleaseSource(ctx, cfg, tc)
+	default:
+		r = runCommand(ctx, cfg, tc)
+	}
+	addQueueTiming(&r, queueElapsed)
+	return r
 }
 
 func Registry(cfg Config) []TestCase {
@@ -465,7 +483,7 @@ func Registry(cfg Config) []TestCase {
 		if raceUnavailable == "" {
 			goTest = append(goTest, "-race")
 		}
-		goTest = append(goTest, "-vet=all", "-count=1", "./internal/kit", "./internal/lifecycle", "./internal/releasegate", "./internal/validationevidence")
+		goTest = append(goTest, "-vet=all", "-count=1", "-short", "./internal/kit", "./internal/lifecycle", "./internal/releasegate", "./internal/validationevidence")
 	} else {
 		goTest = append(goTest, "./...")
 	}

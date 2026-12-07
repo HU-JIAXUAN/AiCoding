@@ -870,8 +870,6 @@ func newEvidenceRepo(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
 	initEvidenceTestGitRepo(t, repo)
-	mustEvidenceGit(t, repo, "config", "user.email", "test@example.com")
-	mustEvidenceGit(t, repo, "config", "user.name", "Test User")
 	return repo
 }
 

@@ -252,7 +252,6 @@ func newPinnedExternalRepositoryAt(t *testing.T, repo string) (string, string) {
 		t.Fatal(err)
 	}
 	initKitTestGitRepo(t, repo)
-	configurePinnedGitIdentity(t, repo)
 	content := "---\nname: pinned-external\ndescription: Pinned External Skill\n---\n\n# Pinned External Skill\n\nUse immutable content.\n"
 	writeRegistryTestFile(t, filepath.Join(repo, "skills", "external", "SKILL.md"), content)
 	pinGit(t, repo, "add", ".")
@@ -271,7 +270,6 @@ func newPinnedConsumerRepositoryAt(t *testing.T, repo string) string {
 		t.Fatal(err)
 	}
 	initKitTestGitRepo(t, repo)
-	configurePinnedGitIdentity(t, repo)
 	return repo
 }
 
@@ -308,12 +306,6 @@ func writePinnedManifest(t *testing.T, repo string, manifest Manifest) {
 		t.Fatal(err)
 	}
 	writeRegistryTestFile(t, filepath.Join(repo, "config", "kits", manifest.ID+".json"), string(content)+"\n")
-}
-
-func configurePinnedGitIdentity(t *testing.T, repo string) {
-	t.Helper()
-	pinGit(t, repo, "config", "user.email", "pins@example.invalid")
-	pinGit(t, repo, "config", "user.name", "Pinned Test")
 }
 
 func pinGit(t *testing.T, repo string, args ...string) string {

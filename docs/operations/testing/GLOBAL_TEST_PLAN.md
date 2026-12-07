@@ -25,7 +25,7 @@ Smoke/Full 接受脏开发树，但脏结果不签发 Receipt。每档只执行�
 - **优先非破坏性测试**：默认只跑 plan/check/gate/export，不直接修改用户全局状态。
 - **结果可追溯**：每个用例保留原始 stdout/stderr、耗时、退出码、判定依据。
 - 成功运行写完报告后按 `test-results` 保留规则清理旧报告。失败或取消的运行保留现场。validation report 只有在无 Receipt/alias 引用时才可清理。详见[本地生成物观测与保留](../../COMMANDS.md#本地生成物观测与保留)。
-- **CI 触发范围**：PR 和 push 通过 `smoke` job 执行一次 Full。每周和手动触发通过 `release-gate` 执行面向发布产物的 Release，从新检出构建，并单列 Doctor 性能检查。常规 Full 和 Release 各自上传 `test-results/` artifact。
+- **CI 触发范围**：PR 和 push 通过 `smoke` job 执行一次 Full。每周和手动触发通过 `release-gate` 执行面向发布产物的 Release，在同一台 runner 上从源码构建和上传。常规 Full 和 Release 各自上传 `test-results/` artifact。
 - **验证绑定内容**：成功运行可把 PASS 结论绑定到 Git Tree 与验证语义；commit message amend 不失效，tracked/untracked/submodule 脏状态 fail-closed。
 - **复用可审计**：默认使用 `--reuse auto`；ADR 0014 依据 main 远端三棵不同 Tree 的 3/3 off seed + `--verify-reuse` audit 完成独立晋级。只有完整 identity 与 Receipt/报告完整性全部通过才命中；损坏 store 非零退出，普通 miss 才真跑并发布新 Receipt。显式 off/force/audit 语义不变。
 - **节点复用是私有加速层**：整树 Receipt miss 后可按 Registry 节点复用；节点 Receipt 不进入 alias、push gate 或公共 CLI 列表，整树 Receipt 仍是唯一外部凭证。
@@ -126,13 +126,13 @@ Receipt；`--reuse auto` 可部分复用；`--verify-reuse` 始终真实执行�
 - 从源码构建后校验 bootstrap、Go 行为与已知漏洞、随包 C/电机模块、启用的 Skill 和 kit 生命周期计划。
 - 核对发布说明与 tag 策略，生成完整 ZIP、SHA-256 和文件清单。代码风格样例、文档与开发治理检查归入 Full。
 - `test --profile Release --json` 成功，且 Release gate 不递归回调 test CLI。
-- GO-001 对交付链路的四个 Go 包执行单测、race 和 vet。工具链明确不支持 race 时，GO-002 报告原因，strict 会阻断发布。
+- GO-001 对交付链路的四个 Go 包执行短模式单测、race 和 vet。Full 执行递归检出故障夹具，Release 用 FRESH-001 核对真实检出；显式单并发时所有项目按顺序执行。工具链明确不支持 race 时，GO-002 报告原因，strict 会阻断发布。
 - FRESH-001 从验证主体的 Git tree 检查发布入口、递归 gitlink、对应检出的 HEAD 和子模块工作区状态。
 - release notes/tag policy/release policy 对齐检查通过。
 
 ### 5.4 定期干净检出
 
-每周和手动 CI 从远端检出源码及固定子模块，构建 CLI 后运行 Release 和收据审计。显式 `fresh-clone --profile Full --json` 可独立复验传输和构建。
+每周和手动 CI 在空 Go 缓存上并行编译 CLI 依赖、检出固定子模块，随后链接 CLI 并运行 Release。每周与手动勾选 `audit` 时，在发布包上传后执行收据审计与 Doctor 性能检查。显式 `fresh-clone --profile Full --json` 可独立复验传输和构建。
 
 ## 6. 风险与边界
 

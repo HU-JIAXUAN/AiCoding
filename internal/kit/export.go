@@ -11,8 +11,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/JiaxI2/AiCoding/internal/gitx"
@@ -361,8 +363,73 @@ func writeArchive(repo, path string, rels []string, manifest *BundleManifest) (s
 	}
 	archiveHash := sha256.New()
 	archive := zip.NewWriter(io.MultiWriter(file, archiveHash))
-	// Level 4 keeps full-repository bundles near the standard ZIP size. Entries
-	// are written sequentially, so reuse one compressor for the whole archive.
+	if manifest != nil {
+		manifest.Files = make([]FileManifestEntry, len(rels))
+	}
+	// Small exports do not amortize the extra pass over compressed bytes.
+	workers := min(8, runtime.GOMAXPROCS(0))
+	if workers > 1 && len(rels) >= 128 {
+		err = writeParallelEntries(repo, filepath.Dir(path), rels, manifest, archive, workers)
+	} else {
+		err = writeArchiveEntries(repo, rels, manifest, archive, 0, 1)
+	}
+	if err == nil {
+		err = archive.Close()
+	}
+	if err := errors.Join(err, file.Close()); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(archiveHash.Sum(nil)), nil
+}
+
+// Each worker streams its files into one temporary ZIP. Copy joins the already
+// compressed entries in their original order, without buffering source files.
+func writeParallelEntries(repo, stage string, rels []string, manifest *BundleManifest, archive *zip.Writer, workers int) error {
+	partDir, err := os.MkdirTemp(stage, ".entries-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(partDir)
+	parts := make([]*zip.ReadCloser, workers)
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for worker := range parts {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			partPath := filepath.Join(partDir, fmt.Sprintf("%d.zip", worker))
+			file, err := os.Create(partPath)
+			if err != nil {
+				errs[worker] = err
+				return
+			}
+			writer := zip.NewWriter(file)
+			err = writeArchiveEntries(repo, rels, manifest, writer, worker, workers)
+			if err = errors.Join(err, writer.Close(), file.Close()); err != nil {
+				errs[worker] = err
+				return
+			}
+			parts[worker], errs[worker] = zip.OpenReader(partPath)
+		}(worker)
+	}
+	wg.Wait()
+	for _, part := range parts {
+		if part != nil {
+			defer part.Close()
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	for index := range rels {
+		if err := archive.Copy(parts[index%workers].File[index/workers]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeArchiveEntries(repo string, rels []string, manifest *BundleManifest, archive *zip.Writer, first, stride int) error {
 	var compressor *flate.Writer
 	archive.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) {
 		if compressor != nil {
@@ -373,28 +440,17 @@ func writeArchive(repo, path string, rels []string, manifest *BundleManifest) (s
 		compressor, err = flate.NewWriter(w, 4)
 		return compressor, err
 	})
-	if manifest != nil {
-		manifest.Files = make([]FileManifestEntry, 0, len(rels))
-	}
 	buf := make([]byte, 64*1024)
-	for _, rel := range rels {
-		entry, err := addArchiveFile(archive, repo, rel, buf, manifest != nil)
+	for index := first; index < len(rels); index += stride {
+		entry, err := addArchiveFile(archive, repo, rels[index], buf, manifest != nil)
 		if err != nil {
-			file.Close()
-			return "", fmt.Errorf("archive %s: %w", rel, err)
+			return fmt.Errorf("archive %s: %w", rels[index], err)
 		}
 		if manifest != nil {
-			manifest.Files = append(manifest.Files, entry)
+			manifest.Files[index] = entry
 		}
 	}
-	if err := archive.Close(); err != nil {
-		file.Close()
-		return "", err
-	}
-	if err := file.Close(); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(archiveHash.Sum(nil)), nil
+	return nil
 }
 
 func addArchiveFile(archive *zip.Writer, repo, rel string, buf []byte, withHash bool) (_ FileManifestEntry, err error) {

@@ -132,7 +132,7 @@ Smoke/Full 默认接受开发工作区，无需重复传 `--allow-dirty --reuse 
 发布可复用 Receipt。Release 仍要求干净 subject，显式 `--allow-dirty` 仅用于不可复用诊断。
 `doctor perf --json` 保留为按需性能诊断，不作为源码验收的自动 Required gate。
 
-Release 的 GO-001 用 `go test -race -vet=all -count=1` 验证 `internal/kit`、`internal/lifecycle`、`internal/releasegate` 和 `internal/validationevidence`。若工具链明确不支持 race，同一组包继续运行单测和 vet，由 GO-002 报告原因。strict 模式将该告警视为失败。
+Release 的 GO-001 用 `go test -race -vet=all -count=1 -short` 验证 `internal/kit`、`internal/lifecycle`、`internal/releasegate` 和 `internal/validationevidence`。若工具链明确不支持 race，同一组包继续运行单测和 vet，由 GO-002 报告原因。strict 模式将该告警视为失败。Full 保留递归子模块异常夹具，Release 直接验证当前检出。默认情况下 GO-001 可与其他发布检查重叠执行；传入 `--concurrency 1` 可串行复现。
 
 构建工具链固定为 `go.mod` 的 Go 1.26.11 安全补丁，CI 共享的 `setup-go` 步骤、三份入口 README
 badge 与依赖治理锚点同步；Go 语言最低版本仍为 1.22。升级后重新构建 CLI，再生成该 Tree
@@ -493,7 +493,9 @@ BOOT-002 通过 `bootstrap --no-build` 一次检查前置条件和 CLI/JSON 契�
 专项复现与Schema见[电机工程工具](../CodingKit/tools/motor-engineering/README.md)和
 [算法Primitive](../CodingKit/modules/common/controller/motor/README.md)；默认只读，不操作设备。
 
-PR 和 push 从检出的源码构建 CLI 并运行 `test --profile Full`。每周及手动 CI 从干净的递归检出构建 CLI，使用空 Go 构建和模块缓存运行 `test --profile Release --reuse off`，上传 ZIP、清单与 SHA-256，然后执行 `--verify-reuse` 审计并上传测试证据。Doctor 性能检查独立运行。
+PR 和 push 运行 Full。手动发布使用空 Go 缓存，从本次检出的源码构建 CLI，执行一次 `test --profile Release --reuse off`，上传 ZIP、清单与 SHA-256。递归子模块检出与 Go 包编译并行，最终链接在检出完成后执行。
+
+每周任务以及手动勾选 `audit` 的运行在同一台 runner 上追加 `--verify-reuse` 和 `doctor perf`。发布包仍可在审计开始时下载。性能结果位于 `release-gate-evidence/doctor-perf.json`。
 
 CI 不额外调用 `doctor` 或 `verify` 聚合器；唯一 test Registry 已直接登记相应 leaf gate，
 避免同一检查在一个 job 中重复执行。

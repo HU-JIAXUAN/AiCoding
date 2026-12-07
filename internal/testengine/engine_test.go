@@ -304,7 +304,7 @@ func TestReleaseGoPlanTracksRaceCapabilityAndStrictPolicy(t *testing.T) {
 		if cgo == "1" {
 			want += " -race"
 		}
-		want += " -vet=all -count=1 ./internal/kit ./internal/lifecycle ./internal/releasegate ./internal/validationevidence"
+		want += " -vet=all -count=1 -short ./internal/kit ./internal/lifecycle ./internal/releasegate ./internal/validationevidence"
 		if strings.Join(goTest.Command, " ") != want || goTest.Severity != Required || warned != (cgo == "0") {
 			t.Fatalf("CGO_ENABLED=%s Go case=%+v warning=%t", cgo, goTest, warned)
 		}
@@ -369,43 +369,17 @@ func TestTaskfileEnsureBinUsesChecksumIncrementalBuild(t *testing.T) {
 	}
 }
 
-func TestScheduledCISeedsAndAuditsReleaseBeforeDefaultPromotion(t *testing.T) {
+func TestCIUploadsVerifiedPackageBeforeAudit(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "aicoding-ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	workflow := string(data)
-	for _, required := range []string{
-		"release-gate:",
-		"test --profile Release --reuse off --json",
-		"test --profile Release --verify-reuse --json",
-		"three consecutive successful release-gate runs on main",
-		"  smoke:\n    if: github.event_name == 'pull_request' || github.event_name == 'push'",
-	} {
-		if !strings.Contains(workflow, required) {
-			t.Fatalf("scheduled CI is missing Release reuse promotion contract %q", required)
-		}
-	}
-}
-
-func TestScheduledCIIncludesDoctorPerfEvidenceOnlyForExplicitEvents(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "aicoding-ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	workflow := string(data)
-	for _, required := range []string{
-		"scheduled-doctor-perf:",
-		"if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
-		"doctor perf --json",
-		"name: doctor-perf-evidence",
-	} {
-		if !strings.Contains(workflow, required) {
-			t.Fatalf("scheduled CI is missing doctor perf contract %q", required)
-		}
-	}
-	if got := strings.Count(workflow, "doctor perf --json"); got != 1 {
-		t.Fatalf("doctor perf command count = %d, want 1", got)
+	seed := strings.Index(workflow, "test --profile Release --reuse off --json")
+	upload := strings.Index(workflow, "name: release-package")
+	audit := strings.Index(workflow, "test --profile Release --verify-reuse --json")
+	if seed < 0 || upload <= seed || audit <= upload {
+		t.Fatal("the cold Release check must precede package upload and the optional receipt audit")
 	}
 }
 

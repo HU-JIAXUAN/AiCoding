@@ -10,22 +10,28 @@ on:
       - main
       - dev
   workflow_dispatch:
+    inputs:
+      audit:
+        description: Run the weekly receipt audit and doctor performance check
+        type: boolean
+        default: false
   schedule:
     - cron: '17 20 * * 0'
 
 jobs:
-  smoke:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+  verify:
+    name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'release-gate' || 'smoke' }}
+    env:
+      RELEASE_RUN: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      AUDIT_RUN: ${{ github.event_name == 'schedule' || inputs.audit == true }}
     runs-on: windows-latest
     steps:
-      - &checkout-platform
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - &resolve-skills-pin
-        name: Resolve pinned Skills commit
+      - name: Resolve pinned Skills commit
         id: skills-pin
         shell: pwsh
         run: |
@@ -33,8 +39,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "commit=$commit"
 
-      - &checkout-skills
-        name: Checkout private Skills with read-only key
+      - name: Checkout private Skills with read-only key
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: HU-JIAXUAN/Codex-Skills
@@ -43,27 +48,19 @@ jobs:
           fetch-depth: 1
           ssh-key: ${{ secrets.CODEX_SKILLS_DEPLOY_KEY }}
 
-      - &initialize-submodules
-        name: Initialize pinned recursive submodules
+      - name: Isolate cold Go caches
+        if: env.RELEASE_RUN == 'true'
         shell: pwsh
         run: |
-          $sshCommand = git -C CodingKit/agents/skills config --get core.sshCommand
-          if ($LASTEXITCODE -ne 0) { throw 'Skills checkout did not configure SSH access' }
-          Add-Content -LiteralPath $env:GITHUB_ENV -Value "GIT_SSH_COMMAND=$sshCommand"
-          $env:GIT_SSH_COMMAND = $sshCommand
-          git config --global core.longpaths true
-          git config --global url.git@github.com:HU-JIAXUAN/Codex-Skills.git.insteadOf https://github.com/HU-JIAXUAN/Codex-Skills.git
-          git submodule update --init --recursive --depth 1 --jobs 6
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "GOCACHE=$env:RUNNER_TEMP/go-build-release"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "GOMODCACHE=$env:RUNNER_TEMP/go-mod-release"
 
-      - &setup-toolchain
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version: '1.26.11'
           cache: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
-      - &verify-toolchain
-        name: Report effective Go version
+      - name: Report effective Go version
         shell: pwsh
         run: |
           $match = [regex]::Match((Get-Content go.mod -Raw), '(?m)^toolchain\s+(go\S+)\s*$')
@@ -73,49 +70,38 @@ jobs:
           go version
           if ($actual -ne $expected) { throw "effective Go version $actual does not match go.mod toolchain $expected" }
 
-      - &build-cli
-        name: Build Go CLI
-        shell: cmd
-        run: go build -o bin/aicoding.exe ./cmd/aicoding
+      - name: Initialize recursive submodules and build CLI
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_SSH_COMMAND
+          GIT_SSH_COMMAND=$(git -C CodingKit/agents/skills config --get core.sshCommand)
+          test -n "$GIT_SSH_COMMAND"
+          echo "GIT_SSH_COMMAND=$GIT_SSH_COMMAND" >> "$GITHUB_ENV"
+          git config --global core.longpaths true
+          git config --global url.git@github.com:HU-JIAXUAN/Codex-Skills.git.insteadOf https://github.com/HU-JIAXUAN/Codex-Skills.git
+          git submodule update --init --recursive --depth 1 --jobs 6 &
+          checkout_pid=$!
+          compile_status=0
+          go build ./internal/cli || compile_status=$?
+          wait "$checkout_pid"
+          if ((compile_status != 0)); then exit "$compile_status"; fi
+          # Stamp the executable only after all pinned checkouts are in place.
+          go build -o bin/aicoding.exe ./cmd/aicoding
 
       - name: AiCoding Full profile
+        if: env.RELEASE_RUN != 'true'
         shell: cmd
         run: .\bin\aicoding.exe test --profile Full --json
 
-      - name: Upload development test evidence
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: development-test-evidence
-          path: test-results/
-          if-no-files-found: error
-
-  # Default auto was promoted after three consecutive successful release-gate runs on main.
-  # Keep the explicit off seed and verify-reuse audit commands unchanged.
-  release-gate:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: windows-latest
-    steps:
-      - *checkout-platform
-      - *resolve-skills-pin
-      - *checkout-skills
-      - *initialize-submodules
-
-      - name: Isolate cold Go caches
-        shell: pwsh
-        run: |
-          Add-Content -LiteralPath $env:GITHUB_ENV -Value "GOCACHE=$env:RUNNER_TEMP/go-build-release"
-          Add-Content -LiteralPath $env:GITHUB_ENV -Value "GOMODCACHE=$env:RUNNER_TEMP/go-mod-release"
-
-      - *setup-toolchain
-      - *verify-toolchain
-      - *build-cli
-
       - name: Release test profile
+        if: env.RELEASE_RUN == 'true'
         shell: cmd
         run: .\bin\aicoding.exe test --profile Release --reuse off --json
 
       - name: Upload verified release package
+        if: env.RELEASE_RUN == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: release-package
@@ -127,43 +113,19 @@ jobs:
           compression-level: 0
 
       - name: Audit Release Receipt reuse
+        if: env.AUDIT_RUN == 'true'
         shell: cmd
         run: .\bin\aicoding.exe test --profile Release --verify-reuse --json
 
-      - name: Upload Release gate evidence
-        if: always()
+      - name: Measure doctor performance
+        if: env.AUDIT_RUN == 'true'
+        shell: cmd
+        run: .\bin\aicoding.exe doctor perf --json > test-results\doctor-perf.json
+
+      - name: Upload test evidence
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: release-gate-evidence
+          name: ${{ env.RELEASE_RUN == 'true' && 'release-gate-evidence' || 'development-test-evidence' }}
           path: test-results/
-          if-no-files-found: error
-
-  # workflow_dispatch is the explicit schedule-equivalent probe; pull_request and push never select this job.
-  scheduled-doctor-perf:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: windows-latest
-    steps:
-      - *checkout-platform
-      - *resolve-skills-pin
-      - *checkout-skills
-      - *initialize-submodules
-
-      - *setup-toolchain
-      - *verify-toolchain
-      - *build-cli
-
-      - name: Scheduled doctor performance gate
-        shell: pwsh
-        run: |
-          $output = & .\bin\aicoding.exe doctor perf --json
-          $exitCode = $LASTEXITCODE
-          $output | Tee-Object -FilePath doctor-perf.json
-          exit $exitCode
-
-      - name: Upload doctor performance evidence
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: doctor-perf-evidence
-          path: doctor-perf.json
           if-no-files-found: error

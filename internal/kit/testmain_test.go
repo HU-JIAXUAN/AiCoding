@@ -22,12 +22,18 @@ func TestMain(m *testing.M) {
 		_ = os.RemoveAll(root)
 		os.Exit(1)
 	}
-	command := exec.Command("git", "init", "-q")
-	command.Dir = kitTestGitTemplate
-	if output, err := command.CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "internal/kit TestMain: initialize Git template: %v\n%s", err, output)
-		_ = os.RemoveAll(root)
-		os.Exit(1)
+	for _, args := range [][]string{
+		{"init", "-q", "--template="},
+		{"config", "user.email", "test@example.invalid"},
+		{"config", "user.name", "Test User"},
+	} {
+		command := exec.Command("git", args...)
+		command.Dir = kitTestGitTemplate
+		if output, err := command.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "internal/kit TestMain: git %v: %v\n%s", args, err, output)
+			_ = os.RemoveAll(root)
+			os.Exit(1)
+		}
 	}
 
 	exitCode := m.Run()

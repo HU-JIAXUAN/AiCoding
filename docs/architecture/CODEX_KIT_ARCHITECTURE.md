@@ -73,11 +73,10 @@ bin\aicoding.exe lifecycle plan --action install --scope kit --all --json
 bin\aicoding.exe test --profile Smoke --json
 ```
 
-Smoke and Full are independent development-feedback profiles; choose the radius required by the
-change. Publication runs only `bin\aicoding.exe test --profile Release --json`, because Release
-is a strict superset of Full on the current 73-leaf registry. The direct profile, Severity, and
-executed-Command comparison is recorded in
-[TODO 0041](../todolist/done/0041-release-only-publication.md).
+Smoke and Full are independent development profiles. Publication runs
+`bin/aicoding.exe test --profile Release --reuse off --json`. It verifies the delivery
+packages, installation plans, pinned sources and ZIP. The weekly audit reuses the same
+checkout and CLI to check the receipt against a second execution.
 
 DocSync is enforced by `bin/aicoding.exe docsync`, `.githooks/pre-commit`, and `.github/workflows/aicoding-ci.yml`.
 

@@ -103,8 +103,9 @@ and checks out that commit through the pinned checkout Action using SSH. It then
 initializes all recursive submodules. The checkout Action owns temporary key files
 and post-job cleanup. Its SSH command is exported for later true-clone probes;
 the URL rewrite applies only to the private Codex-Skills repository. Job-scoped
-runner Git configuration enables long paths. YAML aliases reuse the same checkout
-steps across all four jobs; the existing Full and Release commands remain authoritative.
+runner Git configuration enables long paths. Full and Release share one job definition.
+Recursive submodule initialization overlaps compilation of the CLI package. The final
+executable is linked after both operations succeed so its VCS metadata reflects the complete checkout.
 Fork PRs do not receive the repository secret and cannot run private-dependency tests.
 
 To rotate access, generate a dedicated key pair, register the public key as a new
@@ -135,9 +136,9 @@ git diff --check
 ```
 
 Daily local checks use `bin/aicoding.exe test` (Smoke by default); code changes use Full.
-PR/push CI executes Full once. Publication runs Release, which includes Full coverage;
-do not run Full again as a Release prerequisite. Race, vet and vulnerability scanning
-belong to Release; machine performance diagnostics remain explicit. Current selection
+PR/push CI executes Full once. Manual publication runs the Release delivery checks once
+with empty Go caches and uploads the package. Weekly runs and manual runs with `audit`
+selected also audit receipt reuse and record doctor performance on the same runner. Current selection
 is defined by [ADR 0015](../decisions/0015-lean-test-profiles.md); the earlier publication
 evidence remains in [TODO 0041](../todolist/done/0041-release-only-publication.md).
 
