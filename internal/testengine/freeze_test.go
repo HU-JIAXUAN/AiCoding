@@ -57,7 +57,7 @@ func TestRegistryContainsFreezeGates(t *testing.T) {
 	}
 	for _, id := range []string{"FREEZE-001", "FREEZE-002", "FREEZE-003", "FREEZE-004", "FREEZE-005", "FREEZE-006", "FREEZE-007", "FREEZE-008", "FREEZE-009"} {
 		testCase, ok := found[id]
-		if !ok || testCase.Kind != "static" || testCase.Severity != Required || len(testCase.Profiles) != len(allProfiles()) {
+		if !ok || testCase.Kind != "static" || testCase.Severity != Required || len(testCase.Profiles) != len(developmentProfiles()) {
 			t.Fatalf("invalid %s registry case: %#v", id, testCase)
 		}
 	}

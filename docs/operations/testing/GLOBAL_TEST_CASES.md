@@ -8,8 +8,6 @@
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
 | ENV-001 | 仓库根目录识别 | 静态检查 `.git`、`go.mod`、`README.md` | 仓库根目录有效 | REQUIRED |
-| ENV-002 | Go 版本 | `go version` | 可执行，Go >= 1.22 | REQUIRED |
-| ENV-003 | Git 版本 | `git --version` | 可执行 | REQUIRED |
 | ENV-005 | 模块路径 | 读取 `go.mod` | module 为 `github.com/JiaxI2/AiCoding` | REQUIRED |
 
 ## 2. BOOTSTRAP：Go CLI 前置条件
@@ -17,19 +15,16 @@
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
 | BOOT-002 | CLI 基础可用 | `bin/aicoding.exe bootstrap --no-build --json` | 退出码 0，JSON 合法，不重复构建 | REQUIRED |
-| BOOT-003 | bootstrap 前置条件 | 进程内 `bootstrap.Check` | repo、Go、Git、go.mod 与 bin 检查齐全 | REQUIRED |
 
 ## 3. GO：Go 单元、并发、race
 
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
-| GO-001 | 全仓 Go 单元测试 | Full/Release：`go test ./...` | 退出码 0 | REQUIRED |
-| GO-002 | Go race 检查 | Release：`go test -race <raceScope.packages>` | 退出码 0；环境不支持 race 或历史包不兼容记 WARN；实际包集合由同一 policy 投影 | WARN |
-| GO-003 | Go vet 基础检查 | Release：`go vet ./...` | 退出码 0 | WARN |
+| GO-001 | 全仓 Go 单测 | Full 使用 `go test ./...`。Release 使用 `go test -race -vet=all ./...`；工具链明确不支持 race 时使用 `go test -vet=all ./...` | 编译、单测、race 或 vet 检出问题时失败 | REQUIRED |
+| GO-002 | race 环境提示 | 仅在 Release 工具链明确不支持 race 时登记原因 | 普通模式 WARN，strict 模式 FAIL | WARN |
 | GO-004 | CLI 并发只读调用 | 并发运行 C 语言 status/templates/governance lint | 全部退出码 0，无 timeout | REQUIRED |
-| GO-005 | Staticcheck 静态分析 | `go run honnef.co/go/tools/cmd/staticcheck@v0.7.0 ./...` | 零 finding；失败阻断 Full/Release | REQUIRED |
+| GO-005 | Staticcheck 静态分析 | `go run honnef.co/go/tools/cmd/staticcheck@v0.7.0 ./...` | 零 finding；失败阻断 Full | REQUIRED |
 | GO-006 | Go 漏洞扫描 | Release：`go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...` | 无可达漏洞；仅可识别的网络失败记 WARN | REQUIRED |
-| GO-007 | 并发包 raceScope 登记 | AST 扫描全仓 `.go` 文件，并与 `config/impact-policy.json` 对账 | goroutine、channel 或 `sync` 所在包全部登记；漏登即 Release 失败 | REQUIRED |
 
 ## 4. C_LANGUAGE_SKILL：C 语言 skill 风格一致性
 
@@ -57,13 +52,8 @@
 
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
-| LIFE-001 | registry 结构 | 解析 `config/kit-registry.json` | schemaVersion/name/kits/manifest 完整 | REQUIRED |
-| LIFE-002 | manifest 存在性 | 检查 registry 中每个 manifest | 文件存在 | REQUIRED |
-| LIFE-003 | install plan | `bin/aicoding.exe lifecycle plan --action install --scope kit --all --json` | 退出码 0，JSON 合法 | REQUIRED |
-| LIFE-004 | update plan | `bin/aicoding.exe lifecycle plan --action update --scope kit --all --json` | 退出码 0，JSON 合法 | REQUIRED |
-| LIFE-005 | uninstall plan | `bin/aicoding.exe lifecycle plan --action uninstall --scope kit --all --json` | 退出码 0，JSON 合法 | REQUIRED |
-| LIFE-006 | rollback 只读契约 | `bin/aicoding.exe lifecycle rollback --scope kit --help` | 退出码 0，帮助中包含 `--last`；测试不得应用 rollback snapshot | REQUIRED |
-| LIFE-007 | kit lifecycle 结构验证 | `bin/aicoding.exe kit verify --all --level lifecycle --json` | 所有启用 kit 的 lifecycle 结构有效 | REQUIRED |
+| LIFE-001 | registry 结构 | 解析 `config/kit-registry.json` | schemaVersion/name/kits/manifest 完整，各 manifest 文件存在 | REQUIRED |
+| LIFE-007 | kit lifecycle 结构验证 | `bin/aicoding.exe kit verify --all --profile Lifecycle --json` | 校验启用 kit 的 install、update、uninstall、status 计划 | REQUIRED |
 | MCP-001 | MCP registry inventory | `bin/aicoding.exe mcp list --json` | MCP registry 与 Codex 配置 inventory 可读取，`registryDigest` 为稳定 SHA-256 摘要 | REQUIRED |
 
 ## 7. EXPORT / FRESH_CLONE
@@ -72,14 +62,10 @@
 |---|---|---|---|---|
 | EXP-001 | Release export zip | `bin/aicoding.exe export --all --zip --json` | 仅 Release 执行；生成 zip/manifest | REQUIRED |
 | EXP-002 | Full export manifest | 进程内 dry-run manifest 校验 | include 均匹配，outputName token 可解析，不生成 ZIP | REQUIRED |
-| FRESH-001 | 物化源码 Release 验证 | testengine 私有 materialized leaf | 对验证主体 Tree 执行本地 `git archive` 并用 Go 标准库读取 tar 流，递归物化 pinned gitlink，源码树内无 `.git`/worktree-only 文件；重建 CLI 并执行 `release verify` | REQUIRED |
-| FRESH-003 | Full fresh-clone/物化契约 | 静态检查 `.gitmodules`、skills gitlink与三个 profile 分支 | 不 clone，契约完整 | REQUIRED |
-| FRESH-004 | 真 clone 传输面变化提示 | 比较 Git common-dir advisory baseline、当前 Tree 与未暂存路径 | `.gitmodules`、`.gitattributes`、`.githooks/**` 或 bootstrap 路径变化时 WARN 并建议显式 `fresh-clone`；不阻断 Release | WARN |
+| FRESH-001 | 发布源码树 | 读取选中的 Git tree，核对发布入口及递归子模块的实际 HEAD、gitlink 和工作区状态 | 报告记录 tree、各子模块路径、commit 和文件数 | REQUIRED |
+| FRESH-003 | Full fresh-clone 契约 | 静态检查 `.gitmodules`、skills gitlink与三个 profile 分支 | 不 clone，契约完整 | REQUIRED |
 
-定期 CI 不新增 Registry ID：每周/手动 `clean-clone-full` job 直接运行正式 leaf command
-`bin/aicoding.exe fresh-clone --profile Full --json`，在临时真 clone 中执行 `go test ./...`。公共
-`fresh-clone --profile Smoke|Full|Release` 始终保持 `sourceMode=cloned`，成功后更新本地 advisory
-baseline；它不进入日常 Release Registry，也不创建第二种 Receipt。
+每周和手动 CI 从 GitHub 检出主仓与固定的递归子模块，从源码构建 CLI 并执行 Release。显式 `fresh-clone --profile Smoke|Full|Release` 仍可独立复验 clone 传输。
 
 ## 8. README_DOCS：README 和命令文档治理
 
@@ -102,7 +88,6 @@ baseline；它不进入日常 Release Registry，也不创建第二种 Receipt�
 
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
-| GIT-001 | 工作区状态 | `git status --short` | 输出保存；有改动不直接失败 | WARN |
 | GIT-002 | hooks verify | `bin/aicoding.exe verify hooks --json` | 退出码 0，JSON 合法 | REQUIRED |
 | GIT-003 | repo text verify | `bin/aicoding.exe verify repo-text --json` | 退出码 0，JSON 合法 | REQUIRED |
 | GIT-004 | release notes verify | `bin/aicoding.exe verify release-notes --json` | 退出码 0，JSON 合法 | REQUIRED |
@@ -135,9 +120,3 @@ baseline；它不进入日常 Release Registry，也不创建第二种 Receipt�
 | ID | 用例 | 方法 | 期望结果 | 严重级别 |
 |---|---|---|---|---|
 | ADR-001 | 新 Primitive ADR 含 §12 自评 | 静态检查 `docs/decisions/*.md`：声明 `PrimitiveReview: required` 的 ADR 必含 `## §12 Checklist 自评` 节（`internal/adrreview`） | 无缺口；缺失时报出具体 ADR 文件与修复指引 | REQUIRED |
-
-## 14. RELEASE_GATE：Release policy
-
-| ID | 用例 | 方法 | 期望结果 | 严重级别 |
-|---|---|---|---|---|
-| REL-002 | Release policy 文档 | 静态检查 release/tag policy 文档 | 文档存在且被 README 索引 | REQUIRED |

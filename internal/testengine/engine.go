@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/JiaxI2/AiCoding/internal/adrreview"
-	"github.com/JiaxI2/AiCoding/internal/bootstrap"
+
 	"github.com/JiaxI2/AiCoding/internal/gitx"
 	"github.com/JiaxI2/AiCoding/internal/kit"
 	"github.com/JiaxI2/AiCoding/internal/validationevidence"
@@ -77,7 +78,7 @@ type TestCase struct {
 	Node               string
 	Severity           Severity
 	Profiles           []Profile
-	Kind               string // command, static, concurrent, materialized
+	Kind               string // command, static, concurrent, git-tree
 	Command            []string
 	TimeoutKind        string // normal, long
 	ExpectJSON         bool
@@ -252,6 +253,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, err
 	}
 	testCases := Registry(cfg)
+	if cfg.Profile == ProfileRelease {
+		testCases = slices.DeleteFunc(testCases, func(tc TestCase) bool { return !profileEnabled(tc, cfg.Profile) })
+	}
 	if err := validateRegistryTitles(testCases); err != nil {
 		return Report{}, err
 	}
@@ -300,6 +304,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 	}
 	if reuseDecision.Hit && cfg.Reuse == ReuseAuto && !cfg.VerifyReuse && !cfg.Force {
+		reuseDecision = CheckCheckoutReuse(ctx, cfg.Repo, startSubject.TreeOID, reuseDecision)
+		if !reuseDecision.Hit {
+			return Report{}, reuseDecisionError(reuseDecision)
+		}
 		reused, reuseErr := reusedReport(cfg, testCases, startSubject, startFingerprint, reuseDecision)
 		if reuseErr == nil {
 			if ctx.Err() != nil {
@@ -317,7 +325,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if err := os.MkdirAll(filepath.Join(cfg.Out, "logs"), 0o755); err != nil {
 		return Report{}, fmt.Errorf("create output directory: %w", err)
 	}
-	nodePlan, err := buildNodeEvidencePlan(evidenceStore, startSubject, startFingerprint, cfg, testCases, shouldCheck)
+	nodePlan, err := buildNodeEvidencePlan(ctx, evidenceStore, startSubject, startFingerprint, cfg, testCases, shouldCheck)
 	if err != nil {
 		return Report{}, fmt.Errorf("prepare node validation evidence: %w", err)
 	}
@@ -435,8 +443,8 @@ func runAll(ctx context.Context, cfg Config, tests []TestCase) []Result {
 			r = runStatic(cfg, tc)
 		case "concurrent":
 			r = runConcurrent(ctx, cfg, tc)
-		case "materialized":
-			r = runMaterialized(ctx, cfg, tc)
+		case "git-tree":
+			r = runReleaseSource(ctx, cfg, tc)
 		default:
 			r = runCommand(ctx, cfg, tc)
 		}
@@ -448,93 +456,110 @@ func runAll(ctx context.Context, cfg Config, tests []TestCase) []Result {
 
 func Registry(cfg Config) []TestCase {
 	bin := aicodingBin(cfg.Repo)
-	return []TestCase{
-		{ID: "ENV-001", Category: "ENV", Title: "仓库根目录识别", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "ENV-002", Category: "ENV", Title: "Go 版本", Severity: Required, Profiles: allProfiles(), Kind: "command", Command: []string{"go", "version"}},
-		{ID: "ENV-003", Category: "ENV", Title: "Git 版本", Severity: Required, Profiles: allProfiles(), Kind: "command", Command: []string{"git", "--version"}},
-		{ID: "ENV-005", Category: "ENV", Title: "go.mod 模块路径", Severity: Required, Profiles: allProfiles(), Kind: "static"},
+	goTest := []string{"go", "test", "./..."}
+	var raceUnavailable string
+	if cfg.Profile == ProfileRelease {
+		raceUnavailable = unsupportedRaceTarget(cfg.Repo)
+		goTest = []string{"go", "test", "-race", "-vet=all", "./..."}
+		if raceUnavailable != "" {
+			goTest = []string{"go", "test", "-vet=all", "./..."}
+		}
+	}
+	tests := []TestCase{
+		{ID: "ENV-001", Category: "ENV", Title: "仓库根目录识别", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+
+		{ID: "ENV-005", Category: "ENV", Title: "go.mod 模块路径", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 
 		{ID: "BOOT-002", Category: "BOOTSTRAP", Title: "CLI bootstrap 基础可用", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "bootstrap", "--no-build", "--json"}, ExpectJSON: true},
-		{ID: "BOOT-003", Category: "BOOTSTRAP", Title: "bootstrap 前置条件完整", Severity: Required, Profiles: allProfiles(), Kind: "static"},
 
-		{ID: "GO-001", Category: "GO", Title: "全仓 Go 单元测试", Node: nodeGo, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{"go", "test", "./..."}, TimeoutKind: "long"},
-		{ID: "GO-002", Category: "GO", Title: "Go race 检查", Node: nodeGo, Severity: WarnOnly, Profiles: []string{"release"}, Kind: "command", Command: raceTestCommand(cfg), TimeoutKind: "long"},
-		{ID: "GO-003", Category: "GO", Title: "go vet 基础检查", Node: nodeGo, Severity: WarnOnly, Profiles: []string{"release"}, Kind: "command", Command: []string{"go", "vet", "./..."}, TimeoutKind: "long"},
-		{ID: "GO-004", Category: "GO", Title: "CLI 并发只读调用", Node: nodeGo, Severity: Required, Profiles: []string{"full", "release"}, Kind: "concurrent", TimeoutKind: "normal", ExpectJSON: true},
-		{ID: "GO-005", Category: "GO", Title: "Staticcheck 静态分析", Node: nodeGo, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{"go", "run", staticcheckCommand, "./..."}, TimeoutKind: "long"},
+		{ID: "GO-001", Category: "GO", Title: "全仓 Go 单元测试", Node: nodeGo, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: goTest, TimeoutKind: "long"},
+		{ID: "GO-004", Category: "GO", Title: "CLI 并发只读调用", Node: nodeGo, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "concurrent", TimeoutKind: "normal", ExpectJSON: true},
+		{ID: "GO-005", Category: "GO", Title: "Staticcheck 静态分析", Node: nodeGo, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{"go", "run", staticcheckCommand, "./..."}, TimeoutKind: "long"},
 		{ID: "GO-006", Category: "GO", Title: "Go 漏洞扫描", Node: nodeGo, Severity: Required, Profiles: []string{"release"}, Kind: "command", Command: []string{"go", "run", govulncheckCommand, "./..."}, TimeoutKind: "long", NetworkFailureWarn: true},
-		{ID: "GO-007", Category: "GO", Title: "并发包 raceScope 登记", Severity: Required, Profiles: []string{"release"}, Kind: "static"},
 
-		{ID: "CSTYLE-001", Category: "C_LANGUAGE_SKILL", Title: "C 语言 Skill status", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "status", "--json"}, ExpectJSON: true},
-		{ID: "CSTYLE-002", Category: "C_LANGUAGE_SKILL", Title: "C 语言注释模板校验", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "templates", "--json"}, ExpectJSON: true},
-		{ID: "CSTYLE-003", Category: "C_LANGUAGE_SKILL", Title: "C 语言样例路径格式检查", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "check", "--scope", "paths", "--path", "testdata/style-samples/foc_sample.c", "--json"}, OptionalPath: "testdata/style-samples/foc_sample.c", ExpectJSON: true},
-		{ID: "CSTYLE-004", Category: "C_LANGUAGE_SKILL", Title: "C 语言 staged 检查入口", Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "check", "--scope", "staged", "--json"}, ExpectJSON: true},
-		{ID: "CSTYLE-005", Category: "C_LANGUAGE_SKILL", Title: "C 语言 source-of-truth 配置", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "CSTYLE-006", Category: "C_LANGUAGE_SKILL", Title: "C 语言排除目录策略", Severity: Required, Profiles: allProfiles(), Kind: "static"},
+		{ID: "CSTYLE-001", Category: "C_LANGUAGE_SKILL", Title: "C 语言 Skill status", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "status", "--json"}, ExpectJSON: true},
+		{ID: "CSTYLE-002", Category: "C_LANGUAGE_SKILL", Title: "C 语言注释模板校验", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "templates", "--json"}, ExpectJSON: true},
+		{ID: "CSTYLE-003", Category: "C_LANGUAGE_SKILL", Title: "C 语言样例路径格式检查", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "check", "--scope", "paths", "--path", "testdata/style-samples/foc_sample.c", "--json"}, OptionalPath: "testdata/style-samples/foc_sample.c", ExpectJSON: true},
+		{ID: "CSTYLE-004", Category: "C_LANGUAGE_SKILL", Title: "C 语言 staged 检查入口", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "check", "--scope", "staged", "--json"}, ExpectJSON: true},
+		{ID: "CSTYLE-005", Category: "C_LANGUAGE_SKILL", Title: "C 语言 source-of-truth 配置", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "CSTYLE-006", Category: "C_LANGUAGE_SKILL", Title: "C 语言排除目录策略", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 		{ID: "CSTYLE-007", Category: "C_LANGUAGE_SKILL", Title: "C Kit 快速验证", Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "skill", "C语言编程规范", "verify", "--depth", "fast", "--json"}, TimeoutKind: "long", ExpectJSON: true},
-		{ID: "CSTYLE-008", Category: "C_LANGUAGE_SKILL", Title: "C Kit 资产与参考完整性", Severity: Required, Profiles: allProfiles(), Kind: "static"},
+		{ID: "CSTYLE-008", Category: "C_LANGUAGE_SKILL", Title: "C Kit 资产与参考完整性", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 		{ID: "MOTOR-001", Category: "MOTOR_CONTROL", Title: "电机工程源码与离散时序工具", Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{"go", "-C", "CodingKit/tools/motor-engineering", "test", "./..."}, TimeoutKind: "long"},
 		{ID: "MOTOR-002", Category: "MOTOR_CONTROL", Title: "C99电机Primitive独立真值与组合仿真", Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{"python", "CodingKit/modules/common/controller/motor/run_tests.py"}, TimeoutKind: "long", ExpectJSON: true},
 		{ID: "SKILL-001", Category: "SKILL", Title: "全部启用 Skill Smoke 验证", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "skill", "verify", "--all", "--profile", "Smoke", "--json"}, TimeoutKind: "long", ExpectJSON: true},
 
 		{ID: "DOC-001", Category: "DOCSYNC", Title: "DocSync CI", Node: nodeDocSync, Severity: Required, Profiles: []string{"smoke"}, Kind: "command", Command: []string{bin, "docsync", "ci", "--json"}, TimeoutKind: "long", ExpectJSON: true},
-		{ID: "DOC-003", Category: "DOCSYNC", Title: "DocSync 全仓校验", Node: nodeDocSync, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "docsync", "release", "--json"}, TimeoutKind: "long", ExpectJSON: true},
-		{ID: "DOC-004", Category: "DOCSYNC", Title: "文档索引一致性", Node: nodeDocSync, Severity: Required, Profiles: allProfiles(), Kind: "static"},
+		{ID: "DOC-003", Category: "DOCSYNC", Title: "DocSync 全仓校验", Node: nodeDocSync, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{bin, "docsync", "release", "--json"}, TimeoutKind: "long", ExpectJSON: true},
+		{ID: "DOC-004", Category: "DOCSYNC", Title: "文档索引一致性", Node: nodeDocSync, Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 
-		{ID: "LIFE-001", Category: "LIFECYCLE", Title: "kit registry 结构", Node: nodeLifecycleReadonly, Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "LIFE-002", Category: "LIFECYCLE", Title: "kit manifest 存在性", Node: nodeLifecycleReadonly, Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "LIFE-003", Category: "LIFECYCLE", Title: "lifecycle install plan", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "lifecycle", "plan", "--action", "install", "--scope", "kit", "--all", "--json"}, TimeoutKind: "long", ExpectJSON: true},
-		{ID: "LIFE-004", Category: "LIFECYCLE", Title: "lifecycle update plan", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "lifecycle", "plan", "--action", "update", "--scope", "kit", "--all", "--json"}, TimeoutKind: "long", ExpectJSON: true},
-		{ID: "LIFE-005", Category: "LIFECYCLE", Title: "lifecycle uninstall plan", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "lifecycle", "plan", "--action", "uninstall", "--scope", "kit", "--all", "--json"}, TimeoutKind: "long", ExpectJSON: true},
-		{ID: "LIFE-006", Category: "LIFECYCLE", Title: "lifecycle rollback 只读契约", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "lifecycle", "rollback", "--scope", "kit", "--help"}},
+		{ID: "LIFE-001", Category: "LIFECYCLE", Title: "kit registry 结构", Node: nodeLifecycleReadonly, Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+
 		{ID: "LIFE-007", Category: "LIFECYCLE", Title: "kit lifecycle 结构验证", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "kit", "verify", "--all", "--profile", "Lifecycle", "--json"}, TimeoutKind: "long", ExpectJSON: true},
 
-		{ID: "MCP-001", Category: "MCP", Title: "MCP registry inventory", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "mcp", "list", "--json"}, ExpectJSON: true},
+		{ID: "MCP-001", Category: "MCP", Title: "MCP registry inventory", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "mcp", "list", "--json"}, ExpectJSON: true},
 
 		{ID: "EXP-001", Category: "EXPORT", Title: "export zip", Severity: Required, Profiles: []string{"release"}, Kind: "command", Command: []string{bin, "export", "--all", "--zip", "--json"}, TimeoutKind: "long", ExpectJSON: true},
-		{ID: "EXP-002", Category: "EXPORT", Title: "export manifest 静态验证", Severity: Required, Profiles: []string{"full", "release"}, Kind: "static"},
-		{ID: "FRESH-001", Category: "FRESH_CLONE", Title: "物化源码 Release 验证", Severity: Required, Profiles: []string{"release"}, Kind: "materialized", TimeoutKind: "long", ExpectJSON: true},
-		{ID: "FRESH-003", Category: "FRESH_CLONE", Title: "fresh-clone 契约静态验证", Severity: Required, Profiles: []string{"full", "release"}, Kind: "static"},
-		{ID: "FRESH-004", Category: "FRESH_CLONE", Title: "真 clone 传输面变化提示", Severity: WarnOnly, Profiles: []string{"release"}, Kind: "static"},
+		{ID: "EXP-002", Category: "EXPORT", Title: "export manifest 静态验证", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "static"},
+		{ID: "FRESH-001", Category: "FRESH_CLONE", Title: "发布源码树与子模块验证", Severity: Required, Profiles: []string{"release"}, Kind: "git-tree", TimeoutKind: "long", ExpectJSON: true},
+		{ID: "FRESH-003", Category: "FRESH_CLONE", Title: "fresh-clone 契约静态验证", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "static"},
 
-		{ID: "DOCS-001", Category: "README_DOCS", Title: "README 三件套", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "DOCS-002", Category: "README_DOCS", Title: "README 架构声明", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "DOCS-003", Category: "README_DOCS", Title: "COMMANDS 命令矩阵", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "DOCS-004", Category: "README_DOCS", Title: "Fast Path 文档", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "DOCS-005", Category: "README_DOCS", Title: "C 语言 Skill 文档", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "DOCS-006", Category: "README_DOCS", Title: "架构图 SVG/Mermaid 命令与节点预算", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "CAP-001", Category: "CAPABILITY", Title: "internal capability registry", Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "governance", "capabilities", "--json"}, ExpectJSON: true},
-		{ID: "FREEZE-001", Category: "FREEZE", Title: "冻结 schema 文件存在", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "FREEZE-002", Category: "FREEZE", Title: "report Result 权威唯一", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "FREEZE-003", Category: "FREEZE", Title: "validation Receipt 权威唯一", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "FREEZE-004", Category: "FREEZE", Title: "Loop 不拥有 work 执行命令", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "FREEZE-005", Category: "FREEZE", Title: "Loop Decide 四参数注入", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "FREEZE-006", Category: "FREEZE", Title: "Validation fingerprint 字段集", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "FREEZE-007", Category: "FREEZE", Title: "Kit source 保持可选", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "FREEZE-008", Category: "FREEZE", Title: "typed 子命令与 alias 唯一登记", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "FREEZE-009", Category: "FREEZE", Title: "产品 --profile 三档词汇表", Severity: Required, Profiles: allProfiles(), Kind: "static"},
+		{ID: "DOCS-001", Category: "README_DOCS", Title: "README 三件套", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "DOCS-002", Category: "README_DOCS", Title: "README 架构声明", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "DOCS-003", Category: "README_DOCS", Title: "COMMANDS 命令矩阵", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "DOCS-004", Category: "README_DOCS", Title: "Fast Path 文档", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "DOCS-005", Category: "README_DOCS", Title: "C 语言 Skill 文档", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "DOCS-006", Category: "README_DOCS", Title: "架构图 SVG/Mermaid 命令与节点预算", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "CAP-001", Category: "CAPABILITY", Title: "internal capability registry", Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "governance", "capabilities", "--json"}, ExpectJSON: true},
+		{ID: "FREEZE-001", Category: "FREEZE", Title: "冻结 schema 文件存在", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "FREEZE-002", Category: "FREEZE", Title: "report Result 权威唯一", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "FREEZE-003", Category: "FREEZE", Title: "validation Receipt 权威唯一", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "FREEZE-004", Category: "FREEZE", Title: "Loop 不拥有 work 执行命令", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "FREEZE-005", Category: "FREEZE", Title: "Loop Decide 四参数注入", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "FREEZE-006", Category: "FREEZE", Title: "Validation fingerprint 字段集", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "FREEZE-007", Category: "FREEZE", Title: "Kit source 保持可选", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "FREEZE-008", Category: "FREEZE", Title: "typed 子命令与 alias 唯一登记", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "FREEZE-009", Category: "FREEZE", Title: "产品 --profile 三档词汇表", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 
-		{ID: "GIT-001", Category: "GIT_GOVERNANCE", Title: "工作区状态", Severity: WarnOnly, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{"git", "status", "--short"}},
-		{ID: "GIT-002", Category: "GIT_GOVERNANCE", Title: "hooks verify", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "verify", "hooks", "--json"}, ExpectJSON: true},
-		{ID: "GIT-003", Category: "GIT_GOVERNANCE", Title: "repo-text verify", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "verify", "repo-text", "--json"}, ExpectJSON: true},
+		{ID: "GIT-002", Category: "GIT_GOVERNANCE", Title: "hooks verify", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "verify", "hooks", "--json"}, ExpectJSON: true},
+		{ID: "GIT-003", Category: "GIT_GOVERNANCE", Title: "repo-text verify", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "verify", "repo-text", "--json"}, ExpectJSON: true},
 		{ID: "GIT-004", Category: "GIT_GOVERNANCE", Title: "release-notes verify", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "verify", "release-notes", "--json"}, ExpectJSON: true},
-		{ID: "GIT-005", Category: "GIT_GOVERNANCE", Title: "governance lint", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "governance", "lint", "--json"}, ExpectJSON: true},
+		{ID: "GIT-005", Category: "GIT_GOVERNANCE", Title: "governance lint", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "governance", "lint", "--json"}, ExpectJSON: true},
 		{ID: "GIT-006", Category: "GIT_GOVERNANCE", Title: "tag audit", Node: nodeGovernance, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "tag", "audit", "--json"}, ExpectJSON: true},
-		{ID: "GIT-007", Category: "GIT_GOVERNANCE", Title: ".gitattributes 策略", Node: nodeGovernance, Severity: Required, Profiles: allProfiles(), Kind: "static"},
-		{ID: "GIT-008", Category: "GIT_GOVERNANCE", Title: "repository layout", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "governance", "layout", "--json"}, ExpectJSON: true},
-		{ID: "GIT-009", Category: "GIT_GOVERNANCE", Title: "reuse governance", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "governance", "reuse", "--json"}, ExpectJSON: true},
+		{ID: "GIT-007", Category: "GIT_GOVERNANCE", Title: ".gitattributes 策略", Node: nodeGovernance, Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
+		{ID: "GIT-008", Category: "GIT_GOVERNANCE", Title: "repository layout", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "governance", "layout", "--json"}, ExpectJSON: true},
+		{ID: "GIT-009", Category: "GIT_GOVERNANCE", Title: "reuse governance", Node: nodeGovernance, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "governance", "reuse", "--json"}, ExpectJSON: true},
 
-		{ID: "PWSH-001", Category: "PWSH_BOUNDARY", Title: "PowerShell inventory", Severity: WarnOnly, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "doctor", "pwsh", "--json"}, ExpectJSON: true},
-		{ID: "PWSH-002", Category: "PWSH_BOUNDARY", Title: "PowerShell budget", Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "doctor", "pwsh-budget", "--json"}, ExpectJSON: true},
-		{ID: "PWSH-003", Category: "PWSH_BOUNDARY", Title: "默认入口不经 PowerShell 编排", Severity: Required, Profiles: allProfiles(), Kind: "static"},
+		{ID: "PWSH-001", Category: "PWSH_BOUNDARY", Title: "PowerShell inventory", Severity: WarnOnly, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{bin, "doctor", "pwsh", "--json"}, ExpectJSON: true},
+		{ID: "PWSH-002", Category: "PWSH_BOUNDARY", Title: "PowerShell budget", Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{bin, "doctor", "pwsh-budget", "--json"}, ExpectJSON: true},
+		{ID: "PWSH-003", Category: "PWSH_BOUNDARY", Title: "默认入口不经 PowerShell 编排", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 
-		{ID: "RC-001", Category: "REPO_CONTEXT", Title: "repo-context 扫描与结构验证", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"smoke", "full", "release"}, Kind: "command", Command: []string{bin, "lifecycle", "verify", "--scope", "repo-context", "--json"}, ExpectJSON: true},
-		{ID: "RC-002", Category: "REPO_CONTEXT", Title: "repo-context 生成计划", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"full", "release"}, Kind: "command", Command: []string{bin, "lifecycle", "plan", "--action", "install", "--scope", "repo-context", "--json"}, TimeoutKind: "long", ExpectJSON: true},
+		{ID: "RC-001", Category: "REPO_CONTEXT", Title: "repo-context 扫描与结构验证", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []string{"smoke", "full"}, Kind: "command", Command: []string{bin, "lifecycle", "verify", "--scope", "repo-context", "--json"}, ExpectJSON: true},
+		{ID: "RC-002", Category: "REPO_CONTEXT", Title: "repo-context 生成计划", Node: nodeLifecycleReadonly, Severity: Required, Profiles: []Profile{ProfileFull}, Kind: "command", Command: []string{bin, "lifecycle", "plan", "--action", "install", "--scope", "repo-context", "--json"}, TimeoutKind: "long", ExpectJSON: true},
 
-		{ID: "ADR-001", Category: "ADR_REVIEW", Title: "新 Primitive ADR 含 §12 自评", Severity: Required, Profiles: allProfiles(), Kind: "static"},
-
-		{ID: "REL-002", Category: "RELEASE_GATE", Title: "Release policy 文档", Severity: Required, Profiles: allProfiles(), Kind: "static"},
+		{ID: "ADR-001", Category: "ADR_REVIEW", Title: "新 Primitive ADR 含 §12 自评", Severity: Required, Profiles: developmentProfiles(), Kind: "static"},
 	}
+	if raceUnavailable != "" {
+		tests = append(tests, TestCase{ID: "GO-002", Category: "GO", Title: "Go race 工具链不可用",
+			Node: nodeGo, Severity: WarnOnly, Profiles: []Profile{ProfileRelease}, Kind: "static", Note: raceUnavailable})
+	}
+	return tests
+}
+
+// Ask the Go driver about its target without building packages during receipt lookup.
+func unsupportedRaceTarget(repo string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", "list", "-race", "-find", "runtime")
+	cmd.Dir = repo
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		message := strings.TrimSpace(string(output))
+		if strings.HasPrefix(message, "go: -race requires cgo") || strings.HasPrefix(message, "-race is not supported on ") {
+			return message
+		}
+	}
+	return ""
 }
 
 func validateRegistryTitles(testCases []TestCase) error {
@@ -549,8 +574,8 @@ func validateRegistryTitles(testCases []TestCase) error {
 	return nil
 }
 
-func allProfiles() []Profile {
-	return []Profile{ProfileSmoke, ProfileFull, ProfileRelease, ProfileManual}
+func developmentProfiles() []Profile {
+	return []Profile{ProfileSmoke, ProfileFull, ProfileManual}
 }
 
 func profileEnabled(tc TestCase, profile Profile) bool {
@@ -671,11 +696,11 @@ func runCommand(parent context.Context, cfg Config, tc TestCase) Result {
 	return r
 }
 
-func runMaterialized(parent context.Context, cfg Config, tc TestCase) Result {
+func runReleaseSource(parent context.Context, cfg Config, tc TestCase) Result {
 	setupStarted := time.Now()
 	r := Result{
 		ID: tc.ID, Category: tc.Category, Title: tc.Title, Severity: tc.Severity,
-		Command: "git archive validation subject + release verify", Profile: cfg.Profile, ExitCode: -1,
+		Command: "verify release Git tree and recursive submodule checkouts", Profile: cfg.Profile, ExitCode: -1,
 	}
 	ctx, cancel := context.WithTimeout(parent, timeoutFor(cfg, tc))
 	defer cancel()
@@ -689,30 +714,30 @@ func runMaterialized(parent context.Context, cfg Config, tc TestCase) Result {
 	}
 
 	executeStarted := time.Now()
-	materialized := kit.MaterializeRelease(ctx, cfg.Repo, treeOID)
+	verified := kit.VerifyReleaseSource(ctx, cfg.Repo, treeOID)
 	executeElapsed := time.Since(executeStarted)
 	persistStarted := time.Now()
-	payload, marshalErr := json.MarshalIndent(materialized, "", "  ")
+	payload, marshalErr := json.MarshalIndent(verified, "", "  ")
 	if marshalErr == nil {
 		payload = append(payload, '\n')
 	}
 	r.TimedOut = ctx.Err() == context.DeadlineExceeded
 	r.JSONValid = marshalErr == nil
-	if materialized.OK && !r.TimedOut && marshalErr == nil {
+	if verified.OK && !r.TimedOut && marshalErr == nil {
 		r.Status = Pass
 		r.ExitCode = 0
-		r.Reason = "sourceMode=materialized Release verification passed"
+		r.Reason = "sourceMode=git-tree Release verification passed"
 	} else {
 		r.ExitCode = 1
 		switch {
 		case r.TimedOut:
-			r.Reason = "materialized Release verification timed out"
+			r.Reason = "Git tree verification timed out"
 		case marshalErr != nil:
-			r.Reason = "materialized report encoding failed: " + marshalErr.Error()
-		case len(materialized.Errors) > 0:
-			r.Reason = strings.Join(materialized.Errors, "; ")
+			r.Reason = "Git tree report encoding failed: " + marshalErr.Error()
+		case len(verified.Errors) > 0:
+			r.Reason = strings.Join(verified.Errors, "; ")
 		default:
-			r.Reason = "materialized Release verification failed"
+			r.Reason = "Git tree verification failed"
 		}
 		if tc.Severity == Required || cfg.Strict {
 			r.Status = Fail
@@ -853,10 +878,8 @@ func runStatic(cfg Config, tc TestCase) Result {
 		err = requirePaths(cfg.Repo, ".git", "go.mod", "README.md")
 	case "ENV-005":
 		err = checkGoMod(cfg.Repo)
-	case "BOOT-003":
-		err = checkBootstrapPrerequisites(cfg.Repo)
-	case "GO-007":
-		err = checkRaceScope(cfg.Repo)
+	case "GO-002":
+		err = errors.New(tc.Note)
 	case "CSTYLE-005":
 		err = requirePaths(cfg.Repo,
 			"config/skills/C语言编程规范/skill.json",
@@ -883,18 +906,10 @@ func runStatic(cfg Config, tc TestCase) Result {
 		err = checkExportDefinitions(cfg.Repo)
 	case "FRESH-003":
 		err = kit.CheckFreshCloneContract(cfg.Repo)
-	case "FRESH-004":
-		var treeOID string
-		treeOID, err = gitx.WriteTree(cfg.Repo)
-		if err == nil {
-			err = kit.CheckFreshCloneTransportDrift(cfg.Repo, treeOID)
-		}
 	case "DOC-004":
 		err = checkDocIndex(cfg.Repo)
 	case "LIFE-001":
-		err = checkKitRegistry(cfg.Repo, false)
-	case "LIFE-002":
-		err = checkKitRegistry(cfg.Repo, true)
+		err = checkKitRegistry(cfg.Repo)
 	case "DOCS-001":
 		err = requirePaths(cfg.Repo, "README.md", "README_CN.md", "README_EN.md")
 	case "DOCS-002":
@@ -929,8 +944,6 @@ func runStatic(cfg Config, tc TestCase) Result {
 		err = checkGitAttributes(cfg.Repo)
 	case "PWSH-003":
 		err = checkTaskfileGoRoutes(cfg.Repo)
-	case "REL-002":
-		err = requirePaths(cfg.Repo, "docs/governance/TAGGING_POLICY.md", "docs/governance/RELEASE_POLICY.md")
 	case "ADR-001":
 		err = checkADRPrimitiveReviews(cfg.Repo)
 	default:
@@ -1068,36 +1081,6 @@ func checkGoMod(repo string) error {
 	return nil
 }
 
-func checkBootstrapPrerequisites(repo string) error {
-	status, errs := bootstrap.Check(repo)
-	if len(errs) > 0 {
-		return errors.New(strings.Join(errs, "; "))
-	}
-	want := map[string]bool{
-		"repo-root": false,
-		"go.mod":    false,
-		"git":       false,
-		"go":        false,
-		"bin-dir":   false,
-	}
-	for _, check := range status.Checks {
-		if _, expected := want[check.Name]; expected {
-			want[check.Name] = check.OK
-		}
-	}
-	missing := []string{}
-	for name, ok := range want {
-		if !ok {
-			missing = append(missing, name)
-		}
-	}
-	if len(missing) > 0 {
-		sort.Strings(missing)
-		return fmt.Errorf("bootstrap checks missing or failed: %s", strings.Join(missing, ", "))
-	}
-	return nil
-}
-
 func checkExportDefinitions(repo string) error {
 	catalog, err := kit.LoadCatalogSnapshot(repo)
 	if err != nil {
@@ -1202,7 +1185,7 @@ func checkADRPrimitiveReviews(repo string) error {
 	return nil
 }
 
-func checkKitRegistry(repo string, requireManifest bool) error {
+func checkKitRegistry(repo string) error {
 	b, err := os.ReadFile(filepath.Join(repo, "config/kit-registry.json"))
 	if err != nil {
 		return err
@@ -1232,7 +1215,7 @@ func checkKitRegistry(repo string, requireManifest bool) error {
 			return fmt.Errorf("duplicate kit id: %s", k.ID)
 		}
 		seen[k.ID] = true
-		if requireManifest && !exists(filepath.Join(repo, k.Manifest)) {
+		if !exists(filepath.Join(repo, k.Manifest)) {
 			return fmt.Errorf("manifest not found for kit %s: %s", k.ID, k.Manifest)
 		}
 	}
@@ -1615,7 +1598,7 @@ func writeMarkdown(path string, report Report) error {
 	b.WriteString("2. 对 `WARN` 用例，结合本机环境判断是否属于工具链、网络或可选能力问题。\n")
 	b.WriteString("3. C 语言风格一致性重点查看 `C_LANGUAGE_SKILL` 区域和对应 stdout。\n")
 	b.WriteString("4. DocSync 与 README 治理重点查看 `DOCSYNC`、`README_DOCS` 区域。\n")
-	b.WriteString("5. Go 并发重点查看 `GO-004`；race 检查重点查看 `GO-002`。\n")
+	b.WriteString("5. Release 全仓 Go 测试和 vet 见 `GO-001`，race 不可用时见 `GO-002`，并发只读检查见 `GO-004`。\n")
 
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)

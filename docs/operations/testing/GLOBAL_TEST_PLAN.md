@@ -23,16 +23,14 @@ Smoke/Full 接受脏开发树，但脏结果不签发 Receipt。每档只执行�
 - **三档语义冻结**：Smoke/Full 不启动可见外部工具，Release 才执行真实桌面回归；演进规则见 [契约冻结与获取/激活边界](../../architecture/FREEZE_AND_ACQUISITION_BOUNDARY.md)。
 - **所有命令必须有超时**：测试驱动使用 `context.WithTimeout`，禁止无限等待。
 - **优先非破坏性测试**：默认只跑 plan/check/gate/export，不直接修改用户全局状态。
-- **rollback 只读验证**：测试 profile 只运行 `lifecycle rollback --scope kit --help`，不读取或应用本地 rollback snapshot。
 - **结果可追溯**：每个用例保留原始 stdout/stderr、耗时、退出码、判定依据。
-- **证据保留有界且不毁证**：成功运行写入报告后自动保留最近 5 份，并额外保留全部 FAIL；失败或取消的运行不触发清理。validation report 只有在无 Receipt/alias 引用时才可清理。
-- **CI 触发范围**：PR 和 push 通过 `smoke` job 执行一次 Full。每周和手动触发通过 `release-gate` 执行覆盖 Full 用例的 Release，同时执行独立的 clean-clone Full 和 Doctor 性能检查。常规 Full 和 Release 各自上传 `test-results/` artifact。
+- 成功运行写完报告后按 `test-results` 保留规则清理旧报告。失败或取消的运行保留现场。validation report 只有在无 Receipt/alias 引用时才可清理。详见[本地生成物观测与保留](../../COMMANDS.md#本地生成物观测与保留)。
+- **CI 触发范围**：PR 和 push 通过 `smoke` job 执行一次 Full。每周和手动触发通过 `release-gate` 执行面向发布产物的 Release，从新检出构建，并单列 Doctor 性能检查。常规 Full 和 Release 各自上传 `test-results/` artifact。
 - **验证绑定内容**：成功运行可把 PASS 结论绑定到 Git Tree 与验证语义；commit message amend 不失效，tracked/untracked/submodule 脏状态 fail-closed。
 - **复用可审计**：默认使用 `--reuse auto`；ADR 0014 依据 main 远端三棵不同 Tree 的 3/3 off seed + `--verify-reuse` audit 完成独立晋级。只有完整 identity 与 Receipt/报告完整性全部通过才命中；损坏 store 非零退出，普通 miss 才真跑并发布新 Receipt。显式 off/force/audit 语义不变。
 - **节点复用是私有加速层**：整树 Receipt miss 后可按 Registry 节点复用；节点 Receipt 不进入 alias、push gate 或公共 CLI 列表，整树 Receipt 仍是唯一外部凭证。
-- **工具链安全**：Full/Release 固定运行 Staticcheck v0.7.0，Release 另运行 govulncheck v1.6.0；Staticcheck finding 与真实漏洞均为 REQUIRED，只有 govulncheck 可识别的网络访问失败可降级为 WARN。
-- **race 登记闭环**：Release 的 GO-002 都只跑 `impact-policy.json` 登记的并发包，GO-007
-  以 Required AST 门禁阻断漏登；全仓 race 保留为显式诊断，不另建 profile 或 schedule 门禁。
+- **工具链安全**：Full 运行 Staticcheck v0.7.0，Release 另运行 govulncheck v1.6.0；Staticcheck finding 与真实漏洞均为 REQUIRED，只有 govulncheck 可识别的网络访问失败可降级为 WARN。
+- Release 的 GO-001 在同一次全仓测试运行中执行 race 和 vet。工具链报告无法运行 race 时，运行全仓单测与 vet 并记录环境告警。
 - **测试夹具并行边界**：CLI、Kit、Validation Evidence 与 Test Engine 的包测试各由
   `TestMain` 一次建立只读 Git 模板，测试复制到自己的 `t.TempDir`；只有不调用
   `os.Chdir`、不写进程环境且不修改包级注入点的测试可使用 `t.Parallel()`。CLI 外部路由
@@ -49,7 +47,7 @@ Smoke/Full 接受脏开发树，但脏结果不签发 Receipt。每档只执行�
 | L1 快速命令 | 执行基础 CLI 命令，验证 JSON 和退出码 | bootstrap no-build、doctor、verify、`test --profile Smoke` |
 | L2 功能门禁 | 执行唯一 Registry 中的功能域 gate | docsync、governance、export manifest、lifecycle plan |
 | L3 并发/一致性 | 验证 ExecutionPlan 稳定摘要、并发执行只读命令或 race 检查 | runner/catalog unit tests、`go test -race`、并发 C 语言 status/templates |
-| L4 发布/定期 hermetic 门禁 | Release profile 的真实打包与 Git-object 物化 leaf；定期 CI 的真实 clean-clone Full | Release ZIP、materialized Release、每周 fresh-clone Full |
+| L4 发布验证 | 从固定源码构建，校验递归 gitlink，导出真实 ZIP | 每周和手动 CI 的 Release |
 
 ## 4. 测试数据
 
@@ -114,38 +112,27 @@ Receipt；`--reuse auto` 可部分复用；`--verify-reuse` 始终真实执行�
 
 - Smoke 全部通过。
 - `go test ./...` 成功。
-- Full 不重复 race；Release 的 GO-002 对登记并发包执行 race，GO-007 证明没有漏登。
 - GO-005 Staticcheck 零告警；Release 的 GO-006 govulncheck 无可达漏洞，网络访问失败须保留可诊断 WARN。
 - DocSync 全仓校验成功，只执行一次。
 - lifecycle install/update/uninstall plan 成功。
 - EXP-002 export manifest 静态验证成功，且 Full 不创建 ZIP。
-- FRESH-003 fresh-clone/物化契约静态验证成功，且 Full 不复制仓库。
+- FRESH-003 fresh-clone 契约静态验证成功，且 Full 不复制仓库。
 - governance lint/tag audit 成功。
 - PowerShell budget 检查通过或输出可解释 WARN。
 - Go 并发只读测试通过。
 
 ### 5.3 Release 通过标准
 
-- Full 全部通过。
-- Release 覆盖 Full 的全部用例，无需先单独执行一次 Full。
+- 从源码构建后校验 bootstrap、Go 行为与已知漏洞、随包 C/电机模块、启用的 Skill 和 kit 生命周期计划。
+- 核对发布说明与 tag 策略，生成完整 ZIP、SHA-256 和文件清单。代码风格样例、文档与开发治理检查归入 Full。
 - `test --profile Release --json` 成功，且 Release gate 不递归回调 test CLI。
-- GO-002 从 `raceScope.packages` 投影实际命令，GO-007 仍以 Required 扫描全仓
-  并发标记并阻断漏登。
-- FRESH-001 从当前验证主体 Tree 和本地递归 submodule 对象物化无 `.git` 源码树，重建 CLI 并
-  执行 `release verify`；该 REQUIRED 路径不得出现 `git clone` 或网络获取。
-- FRESH-004 在真 clone baseline 之后发现传输敏感路径变化时给出可解释 WARN；该提示不替代
-  显式/周期性真 clone。
+- GO-001 对全仓执行单测、race 和 vet。工具链明确不支持 race 时，GO-002 报告原因，strict 会阻断发布。
+- FRESH-001 从验证主体的 Git tree 检查发布入口、递归 gitlink、对应检出的 HEAD 和子模块工作区状态。
 - release notes/tag policy/release policy 对齐检查通过。
 
-### 5.4 定期 clean-clone Full 标准
+### 5.4 定期干净检出
 
-- `.github/workflows/aicoding-ci.yml` 的每周 schedule 和手动触发必须运行
-  `fresh-clone --profile Full --json`。
-- 同一 schedule 必须运行 Release profile；其 GO-002 与 GO-007 周期性重复登记并发包的
-  scoped race 与全仓漏登证明。
-- 该命令必须在临时递归 clone 中重新构建 CLI 并执行 `go test ./...`，用于提前发现子模块、
-  gitignore、干净检出和 Go 构建漂移。
-- 这是一条独立的正式 leaf command，不新增 test Registry 聚合器，也不回到日常 Full profile。
+每周和手动 CI 从远端检出源码及固定子模块，构建 CLI 后运行 Release 和收据审计。显式 `fresh-clone --profile Full --json` 可独立复验传输和构建。
 
 ## 6. 风险与边界
 
@@ -153,12 +140,12 @@ Receipt；`--reuse auto` 可部分复用；`--verify-reuse` 始终真实执行�
 |---|---|
 | 本机未安装 Task | Task 为可选短路由；自动 profile 不检查或安装，不产生警告 |
 | `go test -race` 受 CGO/系统工具链影响 | 标记 WARN，但保留日志 |
-| Release 物化时本地 submodule 对象未初始化或 tar 流非法 | FRESH-001 REQUIRED 失败并保留登记后的 `aicoding-materialize-*` 现场；路径越界 fail-closed |
+| Release 的递归子模块缺失、HEAD 错误或有工作区改动 | FRESH-001 失败并给出子模块路径和原因 |
 | 显式/周期性 fresh-clone 需要网络 | 公共命令报告失败并保留登记后的 `aicoding-fresh-clone-*` 现场；不把网络成本绑回 Release Registry |
 | lifecycle install/update/uninstall 可能改用户状态 | 默认只执行 plan |
 | `.exe` 仅 Windows | Linux/macOS 自动查找 `bin/aicoding` |
 | 子模块未初始化 | bootstrap/governance/docsync 可能失败，报告中保留证据 |
-| 本地测试报告持续累积 | `doctor.cache-bloat` 只告警；`cache clean --scope test-results --dry-run` 先审计清单，FAIL 永不自动删除 |
+| 本地测试报告持续累积 | 用 `cache clean --scope test-results --dry-run` 查看过期报告。保留最近 5 份、最近 3 份完整 FAIL、24 小时内的 FAIL，以及未完成和已跟踪 Markdown 引用的报告。 |
 | 系统临时目录持续累积 | `doctor.cache-bloat` 对严格小写 `aicoding-*` 超过 20 个或 100MB 只告警；历史孤儿必须先 `cache clean --scope temp --dry-run --adopt` 审计，再显式回收 |
 
 ## 7. 用户检查重点

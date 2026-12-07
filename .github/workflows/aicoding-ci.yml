@@ -40,7 +40,7 @@ jobs:
           repository: HU-JIAXUAN/Codex-Skills
           ref: ${{ steps.skills-pin.outputs.commit }}
           path: CodingKit/agents/skills
-          fetch-depth: 0
+          fetch-depth: 1
           ssh-key: ${{ secrets.CODEX_SKILLS_DEPLOY_KEY }}
 
       - &initialize-submodules
@@ -53,15 +53,17 @@ jobs:
           $env:GIT_SSH_COMMAND = $sshCommand
           git config --global core.longpaths true
           git config --global url.git@github.com:HU-JIAXUAN/Codex-Skills.git.insteadOf https://github.com/HU-JIAXUAN/Codex-Skills.git
-          git submodule update --init --recursive
+          git submodule update --init --recursive --depth 1 --jobs 6
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - &setup-toolchain
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version: '1.26.11'
-          cache: true
+          cache: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
-      - name: Report effective Go version
+      - &verify-toolchain
+        name: Report effective Go version
         shell: pwsh
         run: |
           $match = [regex]::Match((Get-Content go.mod -Raw), '(?m)^toolchain\s+(go\S+)\s*$')
@@ -71,7 +73,8 @@ jobs:
           go version
           if ($actual -ne $expected) { throw "effective Go version $actual does not match go.mod toolchain $expected" }
 
-      - name: Build Go CLI
+      - &build-cli
+        name: Build Go CLI
         shell: cmd
         run: go build -o bin/aicoding.exe ./cmd/aicoding
 
@@ -98,28 +101,30 @@ jobs:
       - *checkout-skills
       - *initialize-submodules
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version: '1.26.11'
-          cache: true
-
-      - name: Report effective Go version
+      - name: Isolate cold Go caches
         shell: pwsh
         run: |
-          $match = [regex]::Match((Get-Content go.mod -Raw), '(?m)^toolchain\s+(go\S+)\s*$')
-          if (-not $match.Success) { throw 'go.mod has no toolchain directive' }
-          $expected = $match.Groups[1].Value
-          $actual = (go env GOVERSION).Trim()
-          go version
-          if ($actual -ne $expected) { throw "effective Go version $actual does not match go.mod toolchain $expected" }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "GOCACHE=$env:RUNNER_TEMP/go-build-release"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "GOMODCACHE=$env:RUNNER_TEMP/go-mod-release"
 
-      - name: Build Go CLI
-        shell: cmd
-        run: go build -o bin/aicoding.exe ./cmd/aicoding
+      - *setup-toolchain
+      - *verify-toolchain
+      - *build-cli
 
       - name: Release test profile
         shell: cmd
         run: .\bin\aicoding.exe test --profile Release --reuse off --json
+
+      - name: Upload verified release package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: release-package
+          path: |
+            dist/aicoding-kit-*.zip
+            dist/aicoding-kit-*.zip.sha256
+            dist/aicoding-kit-*.zip.manifest.json
+          if-no-files-found: error
+          compression-level: 0
 
       - name: Audit Release Receipt reuse
         shell: cmd
@@ -133,38 +138,6 @@ jobs:
           path: test-results/
           if-no-files-found: error
 
-  clean-clone-full:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: windows-latest
-    steps:
-      - *checkout-platform
-      - *resolve-skills-pin
-      - *checkout-skills
-      - *initialize-submodules
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version: '1.26.11'
-          cache: true
-
-      - name: Report effective Go version
-        shell: pwsh
-        run: |
-          $match = [regex]::Match((Get-Content go.mod -Raw), '(?m)^toolchain\s+(go\S+)\s*$')
-          if (-not $match.Success) { throw 'go.mod has no toolchain directive' }
-          $expected = $match.Groups[1].Value
-          $actual = (go env GOVERSION).Trim()
-          go version
-          if ($actual -ne $expected) { throw "effective Go version $actual does not match go.mod toolchain $expected" }
-
-      - name: Build Go CLI
-        shell: cmd
-        run: go build -o bin/aicoding.exe ./cmd/aicoding
-
-      - name: Clean-clone Full Go tests
-        shell: cmd
-        run: .\bin\aicoding.exe fresh-clone --profile Full --json
-
   # workflow_dispatch is the explicit schedule-equivalent probe; pull_request and push never select this job.
   scheduled-doctor-perf:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
@@ -175,24 +148,9 @@ jobs:
       - *checkout-skills
       - *initialize-submodules
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version: '1.26.11'
-          cache: true
-
-      - name: Report effective Go version
-        shell: pwsh
-        run: |
-          $match = [regex]::Match((Get-Content go.mod -Raw), '(?m)^toolchain\s+(go\S+)\s*$')
-          if (-not $match.Success) { throw 'go.mod has no toolchain directive' }
-          $expected = $match.Groups[1].Value
-          $actual = (go env GOVERSION).Trim()
-          go version
-          if ($actual -ne $expected) { throw "effective Go version $actual does not match go.mod toolchain $expected" }
-
-      - name: Build Go CLI
-        shell: cmd
-        run: go build -o bin/aicoding.exe ./cmd/aicoding
+      - *setup-toolchain
+      - *verify-toolchain
+      - *build-cli
 
       - name: Scheduled doctor performance gate
         shell: pwsh

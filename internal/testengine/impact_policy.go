@@ -14,6 +14,8 @@ import (
 	"github.com/JiaxI2/AiCoding/internal/pathpolicy"
 )
 
+const impactPolicyPath = "config/impact-policy.json"
+
 // ChangeImpactRule maps one repository path pattern to a test profile.
 type ChangeImpactRule struct {
 	Pattern string `json:"pattern"`
@@ -37,7 +39,6 @@ type ChangeImpactMatch struct {
 
 type changeImpactPolicyFile struct {
 	SchemaVersion int                `json:"schemaVersion"`
-	RaceScope     json.RawMessage    `json:"raceScope"`
 	ChangeVerify  ChangeImpactPolicy `json:"changeVerify"`
 }
 

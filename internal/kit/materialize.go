@@ -2,14 +2,13 @@ package kit
 
 import (
 	"archive/tar"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -18,10 +17,7 @@ import (
 	"time"
 
 	"github.com/JiaxI2/AiCoding/internal/gitx"
-	"github.com/JiaxI2/AiCoding/internal/platform"
 )
-
-const freshCloneBaselineFile = "fresh-clone-baseline"
 
 type SourceManifest struct {
 	SchemaVersion       int               `json:"schemaVersion"`
@@ -38,183 +34,152 @@ type SourceSubmodule struct {
 	TreeOID   string `json:"treeOID"`
 }
 
-type materializedEntry struct {
-	Mode string
-	OID  string
-}
-
-type materializationState struct {
-	entries    map[string]materializedEntry
-	submodules []SourceSubmodule
-}
-
-// MaterializeRelease verifies the Release leaf against a Git-object-only
-// source tree. It never copies worktree files and never performs network I/O.
-func MaterializeRelease(ctx context.Context, repo, treeOID string) (report FreshCloneReport) {
-	report = FreshCloneReport{
-		SchemaVersion: 1,
-		Profile:       "Release",
-		OK:            true,
-		SourceMode:    "materialized",
-		SourceRoot:    repo,
-		SourceTreeOID: strings.ToLower(strings.TrimSpace(treeOID)),
+// VerifyReleaseSource checks the selected Git tree against each initialized
+// submodule checkout without exporting files, cloning or writing an index.
+func VerifyReleaseSource(ctx context.Context, repo, treeOID string) FreshCloneReport {
+	start := time.Now()
+	manifest := SourceManifest{SchemaVersion: 1, SourceMode: "git-tree"}
+	root, err := filepath.Abs(repo)
+	if err == nil {
+		root, err = filepath.EvalSymlinks(root)
 	}
-	add := func(name string, started time.Time, ok bool, message, output string) {
-		report.Steps = append(report.Steps, FreshCloneStep{
-			Name: name, OK: ok, Message: message, Output: trimOutput(output), ElapsedMS: time.Since(started).Milliseconds(),
-		})
-		if !ok {
-			report.OK = false
-			report.Errors = append(report.Errors, name+": "+message)
-		}
+	if err == nil {
+		err = manifest.checkTree(ctx, root, treeOID, "", "")
 	}
-
-	started := time.Now()
-	tempRoot, err := platform.CreateTempDir(repo, "materialize")
-	report.TempRoot = tempRoot
-	report.MaterializedRoot = filepath.Join(tempRoot, "source")
-	report.ManifestPath = filepath.Join(tempRoot, "source-manifest.json")
+	if err == nil {
+		sort.Slice(manifest.Submodules, func(i, j int) bool { return manifest.Submodules[i].Path < manifest.Submodules[j].Path })
+		manifest.SourceIdentity, err = sourceManifestIdentity(manifest)
+	}
+	report := FreshCloneReport{
+		SchemaVersion: 1, Profile: "Release", OK: err == nil, SourceMode: manifest.SourceMode,
+		SourceRoot: repo, SourceTreeOID: manifest.SuperprojectTreeOID,
+	}
+	step := FreshCloneStep{Name: "source.verify", OK: report.OK, ElapsedMS: time.Since(start).Milliseconds()}
 	if err != nil {
-		add("temp", started, false, err.Error(), "")
-		return report
-	}
-	add("temp", started, true, "created and registered temporary directory", "")
-	defer func() {
-		cleanupStarted := time.Now()
-		if report.OK {
-			if err := platform.ReleaseTempDir(repo, tempRoot, "materialize"); err != nil {
-				report.KeptTemp = true
-				add("temp.release", cleanupStarted, false, err.Error(), "")
-				return
-			}
-			add("temp.release", cleanupStarted, true, "released and recorded temporary directory", "")
-			return
-		}
-		report.KeptTemp = true
-		if err := platform.RecordTempOutcome(repo, tempRoot, "materialize", "failed"); err != nil {
-			add("temp.ledger", cleanupStarted, false, err.Error(), "")
-			return
-		}
-		add("temp.ledger", cleanupStarted, true, "failed evidence retained and registered", "")
-	}()
-
-	started = time.Now()
-	manifest, err := materializeSource(ctx, repo, treeOID, report.MaterializedRoot, report.ManifestPath)
-	if err != nil {
-		add("source.materialize", started, false, err.Error(), "")
-		return report
-	}
-	report.SourceTreeOID = manifest.SuperprojectTreeOID
-	report.SourceManifest = &manifest
-	add("source.materialize", started, true, fmt.Sprintf("materialized %d tracked files without clone", manifest.FileCount), "")
-
-	bin := filepath.Join(report.MaterializedRoot, "bin", "aicoding.exe")
-	started = time.Now()
-	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
-		add("go.build.mkdir", started, false, err.Error(), "")
-		return report
-	}
-	started = time.Now()
-	if out, err := runFreshContext(ctx, report.MaterializedRoot, "go", "build", "-o", bin, "./cmd/aicoding"); err != nil {
-		add("go.build", started, false, err.Error(), out)
-		return report
+		step.Message = err.Error()
+		report.Errors = []string{step.Message}
 	} else {
-		add("go.build", started, true, "built Go CLI", out)
+		report.SourceManifest = &manifest
+		step.Message = fmt.Sprintf("verified release tree with %d tracked files and %d pinned submodules", manifest.FileCount, len(manifest.Submodules))
 	}
-	checks, err := freshCloneChecks(bin, report.Profile)
-	if err != nil {
-		add("profile", time.Now(), false, err.Error(), "")
-		return report
-	}
-	for _, check := range checks {
-		if len(check) >= 3 && check[0] == bin && check[1] == "release" && check[2] == "verify" {
-			check = append(append([]string{}, check...), "--repo-root", report.MaterializedRoot)
-		}
-		started = time.Now()
-		out, err := runFreshContext(ctx, report.MaterializedRoot, check[0], check[1:]...)
-		name := "check." + filepath.Base(check[0]) + " " + strings.Join(check[1:], " ")
-		if err != nil {
-			add(name, started, false, err.Error(), out)
-			return report
-		}
-		add(name, started, true, "passed", out)
-	}
+	report.Steps = []FreshCloneStep{step}
 	return report
 }
 
-func materializeSource(ctx context.Context, repo, treeOID, sourceRoot, manifestPath string) (SourceManifest, error) {
-	resolvedTree, err := gitx.TreeOID(repo, treeOID)
+func (m *SourceManifest) checkTree(ctx context.Context, repo, rev, prefix, expectedHead string) error {
+	if rev == "" || strings.HasPrefix(rev, "-") {
+		return fmt.Errorf("invalid Git revision %q", rev)
+	}
+	// An explicit Git directory prevents discovery from walking up into the
+	// superproject when a nested checkout is missing or uninitialized.
+	out, err := gitx.RunContext(ctx, repo, "--git-dir=.git", "rev-parse", "HEAD", rev+"^{tree}", "--show-toplevel")
 	if err != nil {
-		return SourceManifest{}, fmt.Errorf("resolve materialization tree: %w", err)
+		return fmt.Errorf("resolve initialized checkout %q: %w", repo, err)
 	}
-	if err := os.MkdirAll(sourceRoot, 0o755); err != nil {
-		return SourceManifest{}, fmt.Errorf("create materialized source root: %w", err)
+	fields := strings.SplitN(strings.TrimSuffix(out, "\n"), "\n", 3)
+	if len(fields) != 3 {
+		return fmt.Errorf("incomplete Git checkout identity at %q", repo)
 	}
-	state := materializationState{entries: map[string]materializedEntry{}}
-	if err := materializeRepository(ctx, repo, resolvedTree, "", sourceRoot, &state); err != nil {
-		return SourceManifest{}, err
+	rel, err := filepath.Rel(repo, filepath.FromSlash(fields[2]))
+	if err != nil || rel != "." {
+		return fmt.Errorf("Git checkout at %q belongs to %q", repo, fields[2])
 	}
-	sort.Slice(state.submodules, func(i, j int) bool { return state.submodules[i].Path < state.submodules[j].Path })
-	if err := validateMaterializedFiles(sourceRoot, state.entries); err != nil {
-		return SourceManifest{}, err
+	head, tree := fields[0], fields[1]
+	if prefix == "" {
+		m.SuperprojectTreeOID = tree
+	} else {
+		if head != expectedHead {
+			return fmt.Errorf("submodule %s HEAD is %s, expected gitlink %s", prefix, head, expectedHead)
+		}
+		m.Submodules = append(m.Submodules, SourceSubmodule{Path: prefix, CommitOID: head, TreeOID: tree})
 	}
-	manifest := SourceManifest{
-		SchemaVersion: 1, SourceMode: "materialized", SuperprojectTreeOID: resolvedTree,
-		Submodules: state.submodules, FileCount: len(state.entries),
-	}
-	manifest.SourceIdentity, err = sourceManifestIdentity(manifest)
+	entries, err := gitx.TreeEntriesContext(ctx, repo, tree)
 	if err != nil {
-		return SourceManifest{}, err
+		return err
 	}
-	payload, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return SourceManifest{}, fmt.Errorf("encode source manifest: %w", err)
+	if prefix == "" {
+		if err := checkReleaseEntries(entries); err != nil {
+			return err
+		}
 	}
-	payload = append(payload, '\n')
-	if err := os.WriteFile(manifestPath, payload, 0o600); err != nil {
-		return SourceManifest{}, fmt.Errorf("write source manifest: %w", err)
-	}
-	return manifest, nil
-}
-
-func materializeRepository(ctx context.Context, objectRepo, rev, prefix, destination string, state *materializationState) error {
-	treeOID, err := gitx.TreeOID(objectRepo, rev)
-	if err != nil {
-		return fmt.Errorf("resolve tree for %s: %w", displaySourcePath(prefix), err)
-	}
-	entries, err := gitx.TreeEntries(objectRepo, treeOID)
-	if err != nil {
-		return fmt.Errorf("list tree for %s: %w", displaySourcePath(prefix), err)
-	}
-	if err := extractGitArchive(ctx, objectRepo, rev, destination); err != nil {
-		return fmt.Errorf("archive %s: %w", displaySourcePath(prefix), err)
-	}
+	hasGitmodules, hasGitlinks := false, false
 	for _, entry := range entries {
-		materializedPath := path.Join(prefix, filepath.ToSlash(entry.Path))
 		switch entry.Type {
 		case "blob":
-			state.entries[materializedPath] = materializedEntry{Mode: entry.Mode, OID: entry.OID}
+			m.FileCount++
+			if entry.Path == ".gitmodules" && (entry.Mode == "100644" || entry.Mode == "100755") {
+				hasGitmodules = true
+			}
 		case "commit":
-			submoduleRepo := filepath.Join(objectRepo, filepath.FromSlash(entry.Path))
-			submoduleDestination := filepath.Join(destination, filepath.FromSlash(entry.Path))
-			submoduleTree, err := gitx.TreeOID(submoduleRepo, entry.OID)
+			hasGitlinks = true
+			child, err := releaseCheckoutPath(repo, entry.Path)
 			if err != nil {
-				return fmt.Errorf("resolve initialized submodule %s at %s: %w", materializedPath, entry.OID, err)
+				return fmt.Errorf("resolve submodule %s: %w", path.Join(prefix, entry.Path), err)
 			}
-			state.submodules = append(state.submodules, SourceSubmodule{
-				Path: materializedPath, CommitOID: entry.OID, TreeOID: submoduleTree,
-			})
-			if err := os.MkdirAll(submoduleDestination, 0o755); err != nil {
-				return fmt.Errorf("create submodule destination %s: %w", materializedPath, err)
-			}
-			if err := materializeRepository(ctx, submoduleRepo, entry.OID, materializedPath, submoduleDestination, state); err != nil {
+			if err := m.checkTree(ctx, child, "HEAD", path.Join(prefix, entry.Path), entry.OID); err != nil {
 				return err
 			}
 		default:
-			return fmt.Errorf("unsupported Git tree entry type %q at %s", entry.Type, materializedPath)
+			return fmt.Errorf("unexpected Git object type %q at %q", entry.Type, path.Join(prefix, entry.Path))
+		}
+	}
+	if hasGitlinks && !hasGitmodules {
+		return fmt.Errorf("missing tracked %s for the selected gitlinks", path.Join(prefix, ".gitmodules"))
+	}
+	if prefix != "" {
+		// Nested checkouts have been checked individually. Git must still
+		// report staged gitlink updates, tracked edits and untracked files.
+		out, err := gitx.RunContext(ctx, repo, "--no-optional-locks", "--git-dir=.git", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=dirty")
+		if err != nil {
+			return fmt.Errorf("inspect submodule %s: %w", prefix, err)
+		}
+		if out != "" {
+			first, _, _ := strings.Cut(out, "\x00")
+			return fmt.Errorf("dirty submodule %s: %q", prefix, first)
 		}
 	}
 	return nil
+}
+
+func checkReleaseEntries(entries []gitx.TreeEntry) error {
+	required := map[string]string{
+		"go.mod":                      "blob",
+		"cmd/aicoding/main.go":        "blob",
+		"CHANGELOG.md":                "blob",
+		".github/RELEASE_TEMPLATE.md": "blob",
+		"CodingKit/agents/skills":     "commit",
+	}
+	for _, entry := range entries {
+		if required[entry.Path] == entry.Type && entry.Mode != "120000" {
+			delete(required, entry.Path)
+		}
+	}
+	if len(required) != 0 {
+		var missing []string
+		for name := range required {
+			missing = append(missing, name)
+		}
+		sort.Strings(missing)
+		return fmt.Errorf("missing required entries in release tree: %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+func releaseCheckoutPath(repo, name string) (string, error) {
+	local := filepath.FromSlash(name)
+	if !fs.ValidPath(name) || name == "." || !filepath.IsLocal(local) || filepath.ToSlash(local) != name {
+		return "", fmt.Errorf("invalid gitlink path %q", name)
+	}
+	child := filepath.Join(repo, local)
+	resolved, err := filepath.EvalSymlinks(child)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(child, resolved)
+	if err != nil || rel != "." {
+		return "", fmt.Errorf("checkout path %q redirects to %q", child, resolved)
+	}
+	return child, nil
 }
 
 func extractGitArchive(ctx context.Context, repo, rev, destination string) error {
@@ -322,44 +287,6 @@ func writeTarFile(target string, mode os.FileMode, reader io.Reader) error {
 	return nil
 }
 
-func validateMaterializedFiles(sourceRoot string, expected map[string]materializedEntry) error {
-	actual := map[string]os.FileInfo{}
-	err := filepath.Walk(sourceRoot, func(current string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(sourceRoot, current)
-		if err != nil {
-			return err
-		}
-		actual[filepath.ToSlash(rel)] = info
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("walk materialized source: %w", err)
-	}
-	if len(actual) != len(expected) {
-		return fmt.Errorf("materialized file count mismatch: got %d want %d", len(actual), len(expected))
-	}
-	for rel, entry := range expected {
-		info, exists := actual[rel]
-		if !exists {
-			return fmt.Errorf("materialized source is missing tracked file %s", rel)
-		}
-		if runtime.GOOS != "windows" {
-			executable := info.Mode().Perm()&0o111 != 0
-			wantExecutable := entry.Mode == "100755"
-			if executable != wantExecutable {
-				return fmt.Errorf("materialized mode mismatch for %s: got %s want %s", rel, info.Mode().Perm(), entry.Mode)
-			}
-		}
-	}
-	return nil
-}
-
 func sourceManifestIdentity(manifest SourceManifest) (string, error) {
 	payload, err := json.Marshal(struct {
 		SuperprojectTreeOID string            `json:"superprojectTreeOID"`
@@ -370,123 +297,4 @@ func sourceManifestIdentity(manifest SourceManifest) (string, error) {
 	}
 	digest := sha256.Sum256(payload)
 	return fmt.Sprintf("sha256:%x", digest), nil
-}
-
-func runFreshContext(ctx context.Context, dir, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	var output bytes.Buffer
-	cmd.Stdout = &output
-	cmd.Stderr = &output
-	err := cmd.Run()
-	return output.String(), err
-}
-
-func displaySourcePath(prefix string) string {
-	if prefix == "" {
-		return "superproject"
-	}
-	return prefix
-}
-
-func recordFreshCloneBaseline(repo, treeOID string) error {
-	treeOID, err := gitx.TreeOID(repo, treeOID)
-	if err != nil {
-		return err
-	}
-	commonDir, err := gitx.CommonDir(repo)
-	if err != nil {
-		return err
-	}
-	directory := filepath.Join(commonDir, "aicoding")
-	if err := os.MkdirAll(directory, 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(directory, freshCloneBaselineFile), []byte(treeOID+"\n"), 0o600)
-}
-
-func readFreshCloneBaseline(repo string) (string, error) {
-	commonDir, err := gitx.CommonDir(repo)
-	if err != nil {
-		return "", err
-	}
-	payload, err := os.ReadFile(filepath.Join(commonDir, "aicoding", freshCloneBaselineFile))
-	if os.IsNotExist(err) {
-		return "", fmt.Errorf("no successful fresh-clone baseline; run bin/aicoding.exe fresh-clone --profile Release --json")
-	}
-	if err != nil {
-		return "", err
-	}
-	baseline := strings.TrimSpace(string(payload))
-	if baseline == "" || strings.ContainsAny(baseline, " \t\r\n") {
-		return "", fmt.Errorf("fresh-clone baseline is invalid; rerun explicit fresh-clone")
-	}
-	return baseline, nil
-}
-
-// CheckFreshCloneTransportDrift returns an advisory error when transport or
-// bootstrap paths changed after the last successful explicit fresh-clone.
-func CheckFreshCloneTransportDrift(repo, targetTree string) error {
-	baseline, err := readFreshCloneBaseline(repo)
-	if err != nil {
-		return fmt.Errorf("FRESH-004: %w", err)
-	}
-	targetTree, err = gitx.TreeOID(repo, targetTree)
-	if err != nil {
-		return fmt.Errorf("FRESH-004: resolve target tree: %w", err)
-	}
-	changed, err := gitx.DiffTreeFiles(repo, baseline, targetTree)
-	if err != nil {
-		return fmt.Errorf("FRESH-004: compare fresh-clone baseline: %w", err)
-	}
-	working, err := workingTreePaths(repo)
-	if err != nil {
-		return fmt.Errorf("FRESH-004: inspect working tree: %w", err)
-	}
-	changed = append(changed, working...)
-	seen := map[string]bool{}
-	sensitive := []string{}
-	for _, candidate := range changed {
-		candidate = filepath.ToSlash(strings.TrimSpace(candidate))
-		if candidate == "" || seen[candidate] || !isTransportSensitivePath(candidate) {
-			continue
-		}
-		seen[candidate] = true
-		sensitive = append(sensitive, candidate)
-	}
-	sort.Strings(sensitive)
-	if len(sensitive) > 0 {
-		return fmt.Errorf("FRESH-004: transport-sensitive paths changed since last successful fresh-clone: %s; run bin/aicoding.exe fresh-clone --profile Release --json", strings.Join(sensitive, ", "))
-	}
-	return nil
-}
-
-func workingTreePaths(repo string) ([]string, error) {
-	paths := []string{}
-	for _, args := range [][]string{
-		{"diff", "--name-only", "-z", "--"},
-		{"ls-files", "--others", "--exclude-standard", "-z", "--"},
-	} {
-		output, err := gitx.Run(repo, args...)
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range strings.Split(output, "\x00") {
-			if item != "" {
-				paths = append(paths, filepath.ToSlash(item))
-			}
-		}
-	}
-	return paths, nil
-}
-
-func isTransportSensitivePath(candidate string) bool {
-	candidate = strings.ToLower(filepath.ToSlash(candidate))
-	return candidate == ".gitmodules" ||
-		candidate == ".gitattributes" ||
-		candidate == "taskfile.yml" ||
-		candidate == "cmd/aicoding/main.go" ||
-		strings.HasPrefix(candidate, ".githooks/") ||
-		strings.HasPrefix(candidate, "internal/bootstrap/") ||
-		strings.HasPrefix(candidate, "internal/repoinit/")
 }

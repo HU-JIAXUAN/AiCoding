@@ -184,8 +184,11 @@ func TestRunCacheCleanParsesRetentionFlags(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	for index := 0; index < 8; index++ {
-		mustWrite(t, filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-%02d", index), "summary.json"), `{"conclusion":"PASS"}`)
-		path := filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-%02d", index), "summary.json")
+		dir := filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-20260721-1000%02d", index))
+		mustWrite(t, filepath.Join(dir, "results.json"), "{}")
+		mustWrite(t, filepath.Join(dir, "report.md"), "# Report")
+		path := filepath.Join(dir, "summary.json")
+		mustWrite(t, path, `{"conclusion":"PASS"}`)
 		stamp := time.Date(2026, 7, 21, 0, index, 0, 0, time.UTC)
 		if err := os.Chtimes(path, stamp, stamp); err != nil {
 			t.Fatal(err)

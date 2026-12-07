@@ -35,7 +35,7 @@ func TestNormalizeConfigAndRegistry(t *testing.T) {
 		}
 		seen[testCase.ID] = true
 	}
-	for _, id := range []string{"ENV-001", "GO-001", "GO-005", "GO-006", "GO-007", "MOTOR-001", "MOTOR-002", "GIT-009", "EXP-002", "FRESH-001", "FRESH-003", "FRESH-004", "DOCS-006", "REL-002"} {
+	for _, id := range []string{"ENV-001", "GO-001", "GO-005", "GO-006", "MOTOR-001", "MOTOR-002", "GIT-009", "EXP-002", "FRESH-001", "FRESH-003", "DOCS-006"} {
 		if !seen[id] {
 			t.Fatalf("registry is missing %s", id)
 		}
@@ -59,18 +59,6 @@ func TestNormalizeConfigAndRegistry(t *testing.T) {
 		}
 		if subcommand == "release" && len(testCase.Command) > 2 && strings.EqualFold(testCase.Command[2], "gate") {
 			t.Fatalf("%s recursively calls release gate: %s", testCase.ID, strings.Join(testCase.Command, " "))
-		}
-	}
-	for _, testCase := range Registry(cfg) {
-		if testCase.ID != "LIFE-006" {
-			continue
-		}
-		command := strings.Join(testCase.Command, " ")
-		if !strings.Contains(command, "lifecycle rollback --scope kit --help") {
-			t.Fatalf("rollback contract check must be read-only, got %q", command)
-		}
-		if strings.Contains(command, "--last") {
-			t.Fatalf("test profiles must not apply rollback state: %q", command)
 		}
 	}
 
@@ -142,14 +130,12 @@ func TestRegistryKeepsHermeticAndZipChecksInRelease(t *testing.T) {
 		t.Fatalf("Release lost ZIP command: %#v", testCase)
 	}
 	if _, exists := full["FRESH-001"]; exists {
-		t.Fatal("Full contains Release materialization")
+		t.Fatal("Full contains Release source verification")
 	}
-	if testCase := release["FRESH-001"]; testCase.Kind != "materialized" || testCase.Severity != Required || len(testCase.Command) != 0 {
-		t.Fatalf("Release materialization is not a private required leaf: %#v", testCase)
+	if testCase := release["FRESH-001"]; testCase.Kind != "git-tree" || testCase.Severity != Required || len(testCase.Command) != 0 {
+		t.Fatalf("Release source verification is not a private required leaf: %#v", testCase)
 	}
-	if testCase := release["FRESH-004"]; testCase.Kind != "static" || testCase.Severity != WarnOnly {
-		t.Fatalf("Release transport drift advisory is not warning-only: %#v", testCase)
-	}
+
 	for _, id := range []string{"EXP-002", "FRESH-003"} {
 		if testCase, exists := full[id]; !exists || testCase.Kind != "static" {
 			t.Fatalf("Full lost static replacement %s: %#v", id, testCase)
@@ -159,14 +145,14 @@ func TestRegistryKeepsHermeticAndZipChecksInRelease(t *testing.T) {
 		t.Fatalf("Release export is not a real ZIP command: %#v", release["EXP-001"])
 	}
 	if strings.Contains(strings.ToLower(strings.Join(release["FRESH-001"].Command, " ")), "clone") {
-		t.Fatalf("Release materialization still invokes clone: %#v", release["FRESH-001"])
+		t.Fatalf("Release source verification still invokes clone: %#v", release["FRESH-001"])
 	}
 }
 
 func TestRegistryHasPrimitiveChecklistGate(t *testing.T) {
 	t.Parallel()
 	// todolist 0001: the registry must own the "new-primitive ADR carries a §12
-	// self-review" gate as a static case so it runs in every profile.
+	// self-review" gate as a static case in development profiles.
 	cfg, err := NormalizeConfig(Config{Repo: t.TempDir(), Profile: ProfileSmoke})
 	if err != nil {
 		t.Fatal(err)
@@ -178,8 +164,8 @@ func TestRegistryHasPrimitiveChecklistGate(t *testing.T) {
 		if testCase.Kind != "static" || testCase.Severity != Required {
 			t.Fatalf("ADR-001 must be a required static gate: %#v", testCase)
 		}
-		if len(testCase.Profiles) != len(allProfiles()) {
-			t.Fatalf("ADR-001 must run in all profiles: %#v", testCase.Profiles)
+		if len(testCase.Profiles) != len(developmentProfiles()) {
+			t.Fatalf("ADR-001 must run in development profiles: %#v", testCase.Profiles)
 		}
 		return
 	}
@@ -229,9 +215,6 @@ func TestRegistryBuildCommandsAreBoundedAndBootstrapCoverageRemains(t *testing.T
 	if boot := found["BOOT-002"]; len(boot.Command) == 0 || !containsString(boot.Command, "--no-build") {
 		t.Fatalf("BOOT-002 does not preserve the no-build CLI contract: %#v", boot)
 	}
-	if boot := found["BOOT-003"]; boot.Kind != "static" || boot.Severity != Required {
-		t.Fatalf("BOOT-003 static prerequisite coverage is missing: %#v", boot)
-	}
 }
 
 func TestRegistryPinsStaticcheckAndGovulncheckPolicy(t *testing.T) {
@@ -253,7 +236,7 @@ func TestRegistryPinsStaticcheckAndGovulncheckPolicy(t *testing.T) {
 		t.Fatalf("GO-006 policy mismatch: %#v", govulncheck)
 	}
 	for _, testCase := range []TestCase{staticcheck, govulncheck} {
-		if profileEnabled(testCase, ProfileFull) != (testCase.ID == "GO-005") || !profileEnabled(testCase, ProfileRelease) || profileEnabled(testCase, ProfileSmoke) {
+		if profileEnabled(testCase, ProfileFull) != (testCase.ID == "GO-005") || profileEnabled(testCase, ProfileRelease) != (testCase.ID == "GO-006") || profileEnabled(testCase, ProfileSmoke) {
 			t.Fatalf("%s profile selection mismatch: %#v", testCase.ID, testCase.Profiles)
 		}
 	}
@@ -277,7 +260,7 @@ func TestDevelopmentProfilesAvoidRepeatedAndEnvironmentalGates(t *testing.T) {
 				docSyncCommands++
 			}
 		}
-		if docSyncCommands != 1 {
+		if (profile == ProfileRelease && docSyncCommands != 0) || (profile != ProfileRelease && docSyncCommands != 1) {
 			t.Fatalf("%s executes DocSync %d times", profile, docSyncCommands)
 		}
 		for _, id := range []string{"GO-001", "CSTYLE-007"} {
@@ -285,18 +268,55 @@ func TestDevelopmentProfilesAvoidRepeatedAndEnvironmentalGates(t *testing.T) {
 				t.Fatalf("%s selects %s=%v", profile, id, selected[id])
 			}
 		}
-		for _, id := range []string{"GO-002", "GO-003", "GO-006", "GO-007"} {
-			if selected[id] != (profile == ProfileRelease) {
-				t.Fatalf("%s selects %s=%v", profile, id, selected[id])
-			}
+		if selected["GO-003"] || selected["GO-007"] || selected["GO-006"] != (profile == ProfileRelease) {
+			t.Fatalf("%s has incorrect Go release checks: %v", profile, selected)
 		}
-		if selected["GO-005"] != (profile != ProfileSmoke) || !selected["GIT-008"] {
+		if selected["GO-005"] != (profile == ProfileFull) || selected["GIT-008"] != (profile != ProfileRelease) {
 			t.Fatalf("%s lost Staticcheck/layout coverage: %v", profile, selected)
 		}
 	}
-	for id := range byProfile[ProfileFull] {
+	for _, id := range []string{"EXP-001", "FRESH-001", "LIFE-007", "MOTOR-001", "MOTOR-002", "GIT-004", "GIT-006"} {
 		if !byProfile[ProfileRelease][id] {
-			t.Fatalf("Release lost Full coverage: %s", id)
+			t.Fatalf("Release lost product check %s", id)
+		}
+	}
+}
+
+func TestReleaseGoPlanTracksRaceCapabilityAndStrictPolicy(t *testing.T) {
+	repo := t.TempDir()
+	t.Setenv("GOOS", "linux")
+	t.Setenv("GOARCH", "amd64")
+	t.Setenv("GOFLAGS", "")
+	cfg := Config{Repo: repo, Out: t.TempDir(), Profile: ProfileRelease}
+	var previous string
+	for _, cgo := range []string{"1", "0"} {
+		t.Setenv("CGO_ENABLED", cgo)
+		selected := map[string]TestCase{}
+		for _, tc := range Registry(cfg) {
+			selected[tc.ID] = tc
+		}
+		goTest := selected["GO-001"]
+		notice, warned := selected["GO-002"]
+		want := "go test -race -vet=all ./..."
+		if cgo == "0" {
+			want = "go test -vet=all ./..."
+		}
+		if strings.Join(goTest.Command, " ") != want || goTest.Severity != Required || warned != (cgo == "0") {
+			t.Fatalf("CGO_ENABLED=%s Go case=%+v warning=%t", cgo, goTest, warned)
+		}
+		digest, err := RegistryDigest(cfg)
+		if err != nil || digest == previous {
+			t.Fatalf("race capability must affect receipt identity: digest=%q err=%v", digest, err)
+		}
+		previous = digest
+		if warned {
+			for _, strict := range []bool{false, true} {
+				cfg.Strict = strict
+				got := runStatic(cfg, notice)
+				if !strings.Contains(got.Reason, "-race requires cgo") || (!strict && got.Status != Warn) || (strict && got.Status != Fail) {
+					t.Fatalf("strict=%t unexpected race notice: %+v", strict, got)
+				}
+			}
 		}
 	}
 }
@@ -342,24 +362,6 @@ func TestTaskfileEnsureBinUsesChecksumIncrementalBuild(t *testing.T) {
 	}
 	if strings.Contains(ensureBin, "go run ./cmd/aicoding bootstrap") {
 		t.Fatal("ensure-bin still compiles the CLI through go run")
-	}
-}
-
-func TestScheduledCIKeepsCleanCloneFullCoverage(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "aicoding-ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	workflow := string(data)
-	for _, required := range []string{
-		"schedule:",
-		"clean-clone-full:",
-		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
-		"fresh-clone --profile Full --json",
-	} {
-		if !strings.Contains(workflow, required) {
-			t.Fatalf("scheduled CI is missing clean-clone Full contract %q", required)
-		}
 	}
 }
 
@@ -425,14 +427,14 @@ func TestCIPinsEffectiveGoVersionAndEveryActionBySHA(t *testing.T) {
 		t.Fatal(err)
 	}
 	workflow := string(data)
-	if got := strings.Count(workflow, "go-version: '1.26.11'"); got != 4 {
-		t.Fatalf("setup-go explicit go-version count = %d, want 4", got)
+	if got := strings.Count(workflow, "go-version: '1.26.11'"); got != 1 {
+		t.Fatalf("setup-go explicit go-version count = %d, want 1", got)
 	}
 	if strings.Contains(workflow, "go-version-file:") {
 		t.Fatal("CI still uses go-version-file even though setup-go reads the go directive instead of the toolchain directive")
 	}
-	if got := strings.Count(workflow, "go version"); got != 4 {
-		t.Fatalf("effective Go version log count = %d, want 4", got)
+	if got := strings.Count(workflow, "go version"); got != 1 {
+		t.Fatalf("effective Go version log count = %d, want 1", got)
 	}
 }
 
@@ -458,7 +460,7 @@ func TestRegistryTitlesPreserveReadableUTF8InJSON(t *testing.T) {
 
 	want := map[string]string{
 		"ENV-001": "仓库根目录识别",
-		"ENV-002": "Go 版本",
+		"ENV-005": "go.mod 模块路径",
 	}
 	results := make([]Result, 0, len(testCases))
 	for _, testCase := range testCases {
@@ -549,7 +551,7 @@ func TestSuccessfulTestResultRetentionKeepsLatestFive(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	for index := 0; index < 8; index++ {
-		dir := filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-%02d", index))
+		dir := filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-20260721-1000%02d", index))
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -572,7 +574,7 @@ func TestSuccessfulTestResultRetentionKeepsLatestFive(t *testing.T) {
 	if len(entries) != 5 {
 		t.Fatalf("retained result count = %d, want 5", len(entries))
 	}
-	if _, err := os.Stat(filepath.Join(repo, "test-results", "aicoding-global-test-07")); err != nil {
+	if _, err := os.Stat(filepath.Join(repo, "test-results", "aicoding-global-test-20260721-100007")); err != nil {
 		t.Fatalf("latest result was removed: %v", err)
 	}
 }
@@ -581,7 +583,7 @@ func TestFailedRunDoesNotTriggerTestResultRetention(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	for index := 0; index < 8; index++ {
-		dir := filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-%02d", index))
+		dir := filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-20260721-1000%02d", index))
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,6 +40,7 @@ func TestRunCreatesReusesForcesAndAuditsReceipt(t *testing.T) {
 	}
 
 	base := evidenceRunConfig(t, repo)
+	base.Profile = ProfileFull // Exercises status drift on a selected warning-only case.
 	base.Out = filepath.Join(t.TempDir(), "executed")
 	first, err := Run(context.Background(), base)
 	if err != nil {
@@ -60,7 +62,7 @@ func TestRunCreatesReusesForcesAndAuditsReceipt(t *testing.T) {
 	}
 	zero := strings.Repeat("0", len(head))
 	gate := store.GatePush(validationevidence.Policy{SchemaVersion: 1, UnmatchedAction: "allow", Contexts: []validationevidence.PushContext{{
-		ID: "stable", RemoteRef: "refs/heads/main", RequiredProfile: ProfileSmoke,
+		ID: "stable", RemoteRef: "refs/heads/main", RequiredProfile: base.Profile,
 	}}}, []gitx.PushUpdate{{LocalRef: "refs/heads/main", LocalOID: head, RemoteRef: "refs/heads/main", RemoteOID: zero}})
 	if !gate.OK || gate.Updates[0].Code != validationevidence.CodeReceiptHit {
 		t.Fatalf("executed HEAD Receipt did not bind its commit alias: %#v", gate)
@@ -139,6 +141,53 @@ func TestAutoMissReportsReceiptInvalidReason(t *testing.T) {
 	wantPrefix := string(validationevidence.CodeReceiptMiss) + ":"
 	if !strings.HasPrefix(report.Summary.ReceiptInvalidReason, wantPrefix) {
 		t.Fatalf("receipt invalid reason = %q, want prefix %q", report.Summary.ReceiptInvalidReason, wantPrefix)
+	}
+}
+
+func TestReleaseReuseRejectsDeinitializedSubmoduleForWholeAndNodeReceipts(t *testing.T) {
+	repo := newEngineEvidenceRepo(t)
+	child := newEngineEvidenceRepo(t)
+	for _, rel := range []string{"go.mod", "cmd/aicoding/main.go", "CHANGELOG.md", ".github/RELEASE_TEMPLATE.md"} {
+		writeEngineEvidenceFile(t, repo, rel, "fixture\n")
+	}
+	const skills = "CodingKit/agents/skills"
+	mustEngineGit(t, repo, "-c", "protocol.file.allow=always", "submodule", "add", child, skills)
+	mustEngineGit(t, repo, "add", ".")
+	mustEngineGit(t, repo, "commit", "-m", "release fixture")
+	original := executeTestCases
+	t.Cleanup(func() { executeTestCases = original })
+	executions := 0
+	executeTestCases = func(_ context.Context, cfg Config, tests []TestCase) []Result {
+		executions++
+		return syntheticResults(cfg, tests, false)
+	}
+	cfg := evidenceRunConfig(t, repo)
+	cfg.Profile, cfg.Out = ProfileRelease, t.TempDir()
+	seed, err := Run(context.Background(), cfg)
+	if err != nil || !seed.Reusable {
+		t.Fatalf("seed release evidence: %v, %s", err, seed.ReusableReason)
+	}
+	cfg.Reuse, cfg.Out = ReuseAuto, t.TempDir()
+	if hit, err := Run(context.Background(), cfg); err != nil || hit.ExecutionMode != "reused" {
+		t.Fatalf("valid checkout failed to reuse: %v, %s", err, hit.ExecutionMode)
+	}
+	mustEngineGit(t, repo, "submodule", "deinit", "--", skills)
+	commonDir, err := gitx.CommonDir(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{"whole receipt", "node receipts only"} {
+		if source == "node receipts only" {
+			path := filepath.Join(commonDir, "aicoding", "validation", "receipts", cfg.Profile, strings.TrimPrefix(seed.ValidationIdentity, "sha256:")+".json")
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := Run(context.Background(), cfg)
+		var rejected *validationevidence.Error
+		if !errors.As(err, &rejected) || rejected.Code != validationevidence.CodeSubjectNotReusable || executions != 1 {
+			t.Fatalf("%s: executions=%d, error=%v", source, executions, err)
+		}
 	}
 }
 
@@ -532,8 +581,9 @@ func TestRegistryNodeAssignmentsRemainConservative(t *testing.T) {
 			t.Fatalf("%s node = %q, want %q", item.id, found[item.id].Node, item.node)
 		}
 	}
-	for _, id := range []string{"ENV-001", "GO-007", "GIT-001"} {
-		if node, err := validationNode(found[id].Node); err != nil || node != nodeRepo {
+	for _, id := range []string{"ENV-001", "FRESH-001"} {
+		tc, ok := found[id]
+		if node, err := validationNode(tc.Node); !ok || err != nil || node != nodeRepo {
 			t.Fatalf("unmarked case %s does not fail closed to repo: %q, %v", id, node, err)
 		}
 	}

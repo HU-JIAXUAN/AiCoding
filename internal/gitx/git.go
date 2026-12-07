@@ -44,7 +44,11 @@ type TreeEntry struct {
 }
 
 func Run(repo string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	return RunContext(context.Background(), repo, args...)
+}
+
+func RunContext(ctx context.Context, repo string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
 	if repo != "" {
 		cmd.Dir = repo
 	}
@@ -179,11 +183,15 @@ func TreeOID(repo, rev string) (string, error) {
 // TreeEntries returns every tracked blob and gitlink in one deterministic
 // ls-tree invocation. File content is never read from the worktree.
 func TreeEntries(repo, tree string) ([]TreeEntry, error) {
+	return TreeEntriesContext(context.Background(), repo, tree)
+}
+
+func TreeEntriesContext(ctx context.Context, repo, tree string) ([]TreeEntry, error) {
 	tree = strings.TrimSpace(tree)
 	if tree == "" {
 		return nil, fmt.Errorf("git tree object id is empty")
 	}
-	out, err := Run(repo, "ls-tree", "-r", "-z", "--full-tree", tree)
+	out, err := RunContext(ctx, repo, "ls-tree", "-r", "-z", "--full-tree", tree)
 	if err != nil {
 		return nil, err
 	}

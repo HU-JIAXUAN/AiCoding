@@ -7,11 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
+	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/JiaxI2/AiCoding/internal/gitx"
 )
 
 func TestExtractTarStreamRejectsPathTraversal(t *testing.T) {
@@ -42,7 +40,7 @@ func TestExtractTarStreamRejectsPathTraversal(t *testing.T) {
 	}
 }
 
-func TestMaterializeSourceMatchesRecursiveGitTreesAndExcludesWorktreeFiles(t *testing.T) {
+func TestVerifyReleaseSourceChecksRecursiveCheckoutsAgainstSelectedTree(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "root")
 	leaf := filepath.Join(t.TempDir(), "leaf")
@@ -60,132 +58,110 @@ func TestMaterializeSourceMatchesRecursiveGitTreesAndExcludesWorktreeFiles(t *te
 	materializeGit(t, sub, "commit", "-am", "add nested leaf")
 
 	materializeInitRepo(t, root)
-	materializeWrite(t, filepath.Join(root, "tracked.txt"), "tracked\n")
-	materializeWrite(t, filepath.Join(root, "中文目录", "滤波器.txt"), "utf-8 path\n")
+	for _, file := range []string{"go.mod", "cmd/aicoding/main.go", "CHANGELOG.md", ".github/RELEASE_TEMPLATE.md"} {
+		materializeWrite(t, filepath.Join(root, filepath.FromSlash(file)), "tracked\n")
+	}
 	materializeGit(t, root, "add", ".")
 	materializeGit(t, root, "commit", "-m", "root")
-	materializeGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", sub, "modules/sub")
+	const skillsPath = "CodingKit/agents/skills"
+	materializeGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", sub, skillsPath)
 	materializeGit(t, root, "commit", "-am", "add submodule")
 	materializeGit(t, root, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
-	materializeWrite(t, filepath.Join(root, "tracked.txt"), "worktree-only modification\n")
-	materializeWrite(t, filepath.Join(root, "untracked.txt"), "untracked\n")
-	materializeWrite(t, filepath.Join(root, "modules", "sub", "untracked-sub.txt"), "untracked submodule\n")
 
-	tree, err := gitx.TreeOID(root, "HEAD")
-	if err != nil {
-		t.Fatal(err)
+	tree := materializeGit(t, root, "rev-parse", "HEAD^{tree}")
+	skills := filepath.Join(root, filepath.FromSlash(skillsPath))
+	nested := filepath.Join(skills, "nested", "leaf")
+	expectedHead := materializeGit(t, nested, "rev-parse", "HEAD")
+	expectedTree := materializeGit(t, nested, "rev-parse", "HEAD^{tree}")
+	ctx := context.Background()
+	report := VerifyReleaseSource(ctx, root, tree)
+	if !report.OK || report.SourceMode != "git-tree" || report.SourceTreeOID != tree || report.SourceManifest == nil {
+		t.Fatalf("valid selected tree: %#v", report)
 	}
-	output := filepath.Join(t.TempDir(), "materialized")
-	sourceRoot := filepath.Join(output, "source")
-	manifestPath := filepath.Join(output, "source-manifest.json")
-	manifest, err := materializeSource(context.Background(), root, tree, sourceRoot, manifestPath)
-	if err != nil {
-		t.Fatal(err)
+	links := report.SourceManifest.Submodules
+	if len(links) != 2 || links[0].Path != skillsPath || links[1] != (SourceSubmodule{Path: skillsPath + "/nested/leaf", CommitOID: expectedHead, TreeOID: expectedTree}) {
+		t.Fatalf("recursive links: %#v", links)
 	}
-	if manifest.SourceMode != "materialized" || manifest.SuperprojectTreeOID != tree || manifest.SourceIdentity == "" {
-		t.Fatalf("manifest identity = %#v", manifest)
-	}
-	wantSubmodules := []string{"modules/sub", "modules/sub/nested/leaf"}
-	gotSubmodules := make([]string, 0, len(manifest.Submodules))
-	for _, submodule := range manifest.Submodules {
-		gotSubmodules = append(gotSubmodules, submodule.Path)
-		if submodule.CommitOID == "" || submodule.TreeOID == "" {
-			t.Fatalf("incomplete submodule manifest: %#v", submodule)
+	reject := func(t *testing.T, target, want string) {
+		t.Helper()
+		result := VerifyReleaseSource(ctx, root, target)
+		if result.OK || !strings.Contains(strings.Join(result.Errors, "\n"), want) {
+			t.Fatalf("expected %q: %#v", want, result)
 		}
 	}
-	if !reflect.DeepEqual(gotSubmodules, wantSubmodules) {
-		t.Fatalf("submodules = %#v, want %#v", gotSubmodules, wantSubmodules)
-	}
-	wantFiles := []string{
-		".gitmodules",
-		"modules/sub/.gitmodules",
-		"modules/sub/nested/leaf/leaf.txt",
-		"modules/sub/sub.txt",
-		"tracked.txt",
-		"中文目录/滤波器.txt",
-	}
-	gotFiles := materializedFiles(t, sourceRoot)
-	if !reflect.DeepEqual(gotFiles, wantFiles) || manifest.FileCount != len(wantFiles) {
-		t.Fatalf("materialized files = %#v count=%d, want %#v", gotFiles, manifest.FileCount, wantFiles)
-	}
-	for _, forbidden := range []string{".git", "untracked.txt", "modules/sub/untracked-sub.txt", "source-manifest.json"} {
-		if _, err := os.Lstat(filepath.Join(sourceRoot, filepath.FromSlash(forbidden))); !os.IsNotExist(err) {
-			t.Fatalf("worktree-only or metadata path leaked into source: %s (%v)", forbidden, err)
+	t.Run("missing release source in staged tree", func(t *testing.T) {
+		materializeGit(t, root, "update-index", "--force-remove", "--", "go.mod")
+		t.Cleanup(func() { materializeGit(t, root, "add", "go.mod") })
+		reject(t, materializeGit(t, root, "write-tree"), "go.mod")
+	})
+	t.Run("untracked nested file", func(t *testing.T) {
+		untracked := filepath.Join(nested, "untracked.txt")
+		materializeWrite(t, untracked, "new\n")
+		t.Cleanup(func() { os.Remove(untracked) })
+		reject(t, tree, "dirty submodule "+skillsPath+"/nested/leaf")
+	})
+	t.Run("staged edit in submodule", func(t *testing.T) {
+		materializeWrite(t, filepath.Join(skills, "sub.txt"), "staged\n")
+		materializeGit(t, skills, "add", "sub.txt")
+		t.Cleanup(func() { materializeGit(t, skills, "restore", "--staged", "--worktree", "--", "sub.txt") })
+		reject(t, tree, "dirty submodule "+skillsPath)
+	})
+	t.Run("staged gitlink update with clean nested checkout", func(t *testing.T) {
+		other := materializeGit(t, skills, "rev-parse", "HEAD")
+		materializeGit(t, skills, "update-index", "--cacheinfo", "160000", other, "nested/leaf")
+		t.Cleanup(func() { materializeGit(t, skills, "add", "--", "nested/leaf") })
+		reject(t, tree, "dirty submodule "+skillsPath)
+	})
+	t.Run("different nested commit with identical tree", func(t *testing.T) {
+		materializeGit(t, nested, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "different pin")
+		t.Cleanup(func() { materializeGit(t, nested, "checkout", "--detach", expectedHead) })
+		reject(t, tree, "expected gitlink "+expectedHead)
+	})
+	t.Run("uninitialized nested checkout", func(t *testing.T) {
+		materializeGit(t, skills, "submodule", "deinit", "--", "nested/leaf")
+		t.Cleanup(func() {
+			materializeGit(t, skills, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "nested/leaf")
+		})
+		t.Logf("superproject porcelain after deinit: %q", materializeGit(t, root, "status", "--porcelain=v2", "--ignore-submodules=none"))
+		reject(t, tree, "resolve initialized checkout")
+	})
+	t.Run("missing nested checkout", func(t *testing.T) {
+		saved := filepath.Join(t.TempDir(), "checkout")
+		if err := os.Rename(nested, saved); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Rename(saved, nested); err != nil {
+				t.Error(err)
+			}
+		})
+		reject(t, tree, "resolve submodule "+skillsPath+"/nested/leaf")
+	})
+}
+
+func TestReleaseCheckoutPathRejectsOutsideCheckout(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "root")
+	outside := filepath.Join(parent, "outside")
+	for _, dir := range []string{root, outside} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(manifestPath); err != nil {
-		t.Fatalf("source manifest is missing outside source root: %v", err)
+	if _, err := releaseCheckoutPath(root, "../outside"); err == nil {
+		t.Fatal("accepted a parent-relative checkout path")
 	}
-	tracked, err := os.ReadFile(filepath.Join(sourceRoot, "tracked.txt"))
-	if err != nil || strings.ReplaceAll(string(tracked), "\r\n", "\n") != "tracked\n" {
-		t.Fatalf("materialized tracked content came from worktree instead of Git object: %q, %v", tracked, err)
-	}
-	t.Logf("sourceMode=%s identity=%s files=%d submodules=%d", manifest.SourceMode, manifest.SourceIdentity, manifest.FileCount, len(manifest.Submodules))
-}
-
-func TestFreshCloneTransportDriftWarnsOnlyForSensitiveChanges(t *testing.T) {
-	t.Parallel()
-	repo := filepath.Join(t.TempDir(), "repo")
-	materializeInitRepo(t, repo)
-	materializeWrite(t, filepath.Join(repo, "README.md"), "base\n")
-	materializeGit(t, repo, "add", ".")
-	materializeGit(t, repo, "commit", "-m", "base")
-	baseline, err := gitx.TreeOID(repo, "HEAD")
-	if err != nil {
+	if runtime.GOOS == "windows" {
+		cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", "alias", "..\\outside")
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("create checkout junction: %v: %s", err, out)
+		}
+	} else if err := os.Symlink(outside, filepath.Join(root, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordFreshCloneBaseline(repo, baseline); err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckFreshCloneTransportDrift(repo, baseline); err != nil {
-		t.Fatalf("unchanged baseline warned: %v", err)
-	}
-
-	materializeWrite(t, filepath.Join(repo, "docs", "guide.md"), "docs\n")
-	materializeGit(t, repo, "add", ".")
-	materializeGit(t, repo, "commit", "-m", "docs")
-	docsTree, err := gitx.TreeOID(repo, "HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckFreshCloneTransportDrift(repo, docsTree); err != nil {
-		t.Fatalf("unrelated docs change warned: %v", err)
-	}
-
-	materializeWrite(t, filepath.Join(repo, ".gitmodules"), "[submodule \"sample\"]\n")
-	unstagedWarning := CheckFreshCloneTransportDrift(repo, docsTree)
-	if unstagedWarning == nil || !strings.Contains(unstagedWarning.Error(), ".gitmodules") {
-		t.Fatalf("unstaged transport change was not reported: %v", unstagedWarning)
-	}
-	if err := os.Remove(filepath.Join(repo, ".gitmodules")); err != nil {
-		t.Fatal(err)
-	}
-	materializeWrite(t, filepath.Join(repo, ".githooks", "pre-commit"), "exit 0\n")
-	materializeGit(t, repo, "add", ".githooks/pre-commit")
-	stagedTree, err := gitx.WriteTree(repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stagedWarning := CheckFreshCloneTransportDrift(repo, stagedTree)
-	if stagedWarning == nil || !strings.Contains(stagedWarning.Error(), ".githooks/pre-commit") {
-		t.Fatalf("staged transport change was not reported: %v", stagedWarning)
-	}
-	t.Logf("unstaged=%q staged=%q", unstagedWarning, stagedWarning)
-}
-
-func TestFreshCloneTransportDriftWarnsWithoutBaseline(t *testing.T) {
-	t.Parallel()
-	repo := filepath.Join(t.TempDir(), "repo")
-	materializeInitRepo(t, repo)
-	materializeWrite(t, filepath.Join(repo, "README.md"), "base\n")
-	materializeGit(t, repo, "add", ".")
-	materializeGit(t, repo, "commit", "-m", "base")
-	tree, err := gitx.TreeOID(repo, "HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckFreshCloneTransportDrift(repo, tree); err == nil || !strings.Contains(err.Error(), "no successful fresh-clone baseline") {
-		t.Fatalf("missing baseline did not produce an advisory error: %v", err)
+	if _, err := releaseCheckoutPath(root, "alias"); err == nil {
+		t.Fatal("accepted checkout symlink to another directory")
 	}
 }
 
@@ -218,27 +194,4 @@ func materializeWrite(t *testing.T, filename, content string) {
 	if err := os.WriteFile(filename, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func materializedFiles(t *testing.T, root string) []string {
-	t.Helper()
-	files := []string{}
-	err := filepath.Walk(root, func(current string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, current)
-		if err != nil {
-			return err
-		}
-		files = append(files, filepath.ToSlash(rel))
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return files
 }

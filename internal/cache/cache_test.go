@@ -22,7 +22,7 @@ func TestStatusReportsRegisteredScopesAndTotals(t *testing.T) {
 	repo := newGitRepo(t)
 	useIsolatedCacheTempRoot(t)
 	writeFixture(t, filepath.Join(repo, ".aicoding", "cache", "fast-path", "state.json"), "{}")
-	writeFixture(t, filepath.Join(repo, "test-results", "aicoding-global-test-one", "summary.json"), `{"conclusion":"PASS"}`)
+	writeFixture(t, filepath.Join(repo, "test-results", "aicoding-global-test-20260721-100001", "summary.json"), `{"conclusion":"PASS"}`)
 	writeFixture(t, filepath.Join(repo, ".aicoding", "state", "work", "job", "attempts.jsonl"), "{}\n")
 
 	status, err := Status(repo)
@@ -69,7 +69,7 @@ func TestCleanTestResultsDryRunMatchesRemovalAndRetainsFailure(t *testing.T) {
 		t.Fatalf("dry-run changed files: before=%v after=%v", before, after)
 	}
 	planned := cleanEntryPaths(dryRun.Scopes[0].Planned)
-	if containsSuffix(planned, "-06") {
+	if containsSuffix(planned, "-100006") {
 		t.Fatalf("FAIL result was planned for deletion: %v", planned)
 	}
 
@@ -84,7 +84,7 @@ func TestCleanTestResultsDryRunMatchesRemovalAndRetainsFailure(t *testing.T) {
 		t.Fatalf("dry-run and removal differ: dry=%v actual=%v", planned, actual)
 	}
 	remaining := testResultNames(t, repo)
-	if len(remaining) != 5 || !containsSuffix(remaining, "-07") || !containsSuffix(remaining, "-06") {
+	if len(remaining) != 5 || !containsSuffix(remaining, "-100007") || !containsSuffix(remaining, "-100006") {
 		t.Fatalf("retained results = %v, want latest and FAIL among five", remaining)
 	}
 }
@@ -124,8 +124,61 @@ func TestCleanTestResultsRetainsOldFailureOutsideKeepWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	remaining := testResultNames(t, repo)
-	if result.RemovedCount != 2 || len(remaining) != 6 || !containsSuffix(remaining, "-00") {
+	if result.RemovedCount != 2 || len(remaining) != 6 || !containsSuffix(remaining, "-100000") {
 		t.Fatalf("old FAIL was not retained: result=%#v remaining=%v", result, remaining)
+	}
+}
+
+func TestCleanTestResultsLimitsOldFailuresAndKeepsEvidence(t *testing.T) {
+	repo := newGitRepo(t)
+	old := time.Now().Add(-3 * 24 * time.Hour)
+	for index, outcome := range []string{"FAIL", "FAIL", "PASS", "UNKNOWN", "FAIL", "FAIL", "FAIL", "FAIL", "PASS"} {
+		writeTestResultFixture(t, repo, index, outcome, old.Add(time.Duration(index)*time.Minute))
+	}
+	getDir := func(index int) string {
+		return filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-20260721-1000%02d", index))
+	}
+	// Both historical measurements are referenced, regardless of their outcomes.
+	writeFixture(t, filepath.Join(repo, "measurements.md"), filepath.Base(getDir(0))+" "+filepath.Base(getDir(2)))
+	mustGit(t, repo, "add", "measurements.md")
+	if err := os.Remove(filepath.Join(getDir(4), "report.md")); err != nil {
+		t.Fatal(err)
+	}
+	manual := filepath.Join(repo, "test-results", "aicoding-global-test-local-baseline")
+	if err := os.MkdirAll(manual, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.ToSlash(filepath.Join("test-results", filepath.Base(getDir(1))))
+	previous := cachePathSize
+	cachePathSize = func(path string) (int64, error) {
+		if path != getDir(1) {
+			t.Fatalf("measured protected report contents: %s", path)
+		}
+		return pathSize(path)
+	}
+	t.Cleanup(func() { cachePathSize = previous })
+	for _, dryRun := range []bool{true, false} {
+		result, err := Clean(repo, CleanOptions{Scope: ScopeTestResults, Keep: 1, DryRun: dryRun})
+		if err != nil || result.PlannedCount != 1 || result.Scopes[0].Planned[0].Path != want || result.PlannedBytes <= 0 {
+			t.Fatalf("dryRun=%t result=%#v err=%v", dryRun, result, err)
+		}
+		if directoryExists(getDir(1)) != dryRun {
+			t.Fatalf("unexpected removal state, dryRun=%t", dryRun)
+		}
+	}
+	if !directoryExists(manual) {
+		t.Fatal("removed manually named report")
+	}
+}
+
+func TestCleanTestResultsProtectsAllFailuresFromLast24Hours(t *testing.T) {
+	repo := t.TempDir()
+	for index := 0; index < 5; index++ {
+		writeTestResultFixture(t, repo, index, "FAIL", time.Now().Add(-time.Duration(index+1)*time.Hour))
+	}
+	result, err := Clean(repo, CleanOptions{Scope: ScopeTestResults, Keep: 1, DryRun: true})
+	if err != nil || result.PlannedCount != 0 {
+		t.Fatalf("recent failures must survive outside the count limits: result=%#v err=%v", result, err)
 	}
 }
 
@@ -230,7 +283,7 @@ func TestBloatWarningsUsesTestResultThreshold(t *testing.T) {
 	repo := newGitRepo(t)
 	tempRoot := useIsolatedCacheTempRoot(t)
 	for index := 0; index < 21; index++ {
-		if err := os.MkdirAll(filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-%02d", index)), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-20260721-1000%02d", index)), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -397,8 +450,15 @@ func TestCleanTempRetainsRecentInvestigatingAndLatestFailures(t *testing.T) {
 
 func writeTestResultFixture(t *testing.T, repo string, index int, conclusion string, timestamp time.Time) {
 	t.Helper()
-	path := filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-%02d", index), "summary.json")
-	writeFixture(t, path, fmt.Sprintf("{\"conclusion\":%q}\n", conclusion))
+	dir := filepath.Join(repo, "test-results", fmt.Sprintf("aicoding-global-test-20260721-1000%02d", index))
+	writeFixture(t, filepath.Join(dir, "report.md"), "# Report")
+	writeFixture(t, filepath.Join(dir, "results.json"), "{}")
+	path := filepath.Join(dir, "summary.json")
+	failed := 0
+	if conclusion == "FAIL" {
+		failed = 1
+	}
+	writeFixture(t, path, fmt.Sprintf("{\"conclusion\":%q,\"fail\":%d}\n", conclusion, failed))
 	if err := os.Chtimes(path, timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}

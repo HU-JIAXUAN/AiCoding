@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **perf(release)**：将 Release 收敛到随包组件、安装计划、源码与产物检查。合并全仓 Go 单测、race 和 vet，直接验证 Git 树与递归子模块，流式生成发布 ZIP。CI 复用干净检出，缓存清理为历史失败报告设定保留期限。 / Consolidate release tests, verify pinned source trees in place, stream ZIP exports and bound retention of generated failure reports.
+
 - **build(skills)**：将 `CodingKit/agents/skills` 固定到 Codex-Skills `v2026.12.07`（`842f554`）。通过 Marketplace 更新后，可创建配对的 C 源文件和头文件、同步公开接口索引并检查导出声明。 / Pin the Marketplace plugin to Codex-Skills `v2026.12.07` for C file scaffolding, public API indexes and export checks.
 
 - **fix(skills)**：将 Codex-Skills 固定到 `9f84509`，通过 AiCoding Marketplace 安装或重装即可获得修复后的 C# 文件头索引与 XML 注释检查。 / Pin Codex-Skills at `9f84509` so Marketplace installs and reinstalls use the corrected C# file header index and XML documentation checks.

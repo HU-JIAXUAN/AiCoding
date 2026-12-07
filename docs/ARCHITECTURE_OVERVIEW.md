@@ -64,11 +64,7 @@ internal/runner     -> ExecutionPlan、snapshot/digest、有界并发、超时�
 internal/registry   -> 规范化 object/catalog snapshot、稳定 digest 与只读 decode
 ```
 
-测试 profile 按成本与保证强度分层：Full 通过静态 EXP-002/FRESH-003 验证 export manifest 与
-fresh-clone 契约，不产生 ZIP、不复制仓库；Release 仍执行真实 ZIP 和单次递归子模块 fresh clone，
-保持 hermetic 发布证据。Release 因此允许且预期比 Full 更慢。每周/手动 CI 另以正式
-`fresh-clone --profile Full` leaf command 在干净递归 clone 中执行 `go test ./...`，防止把
-clean-clone 构建回归一直推迟到发布；该 job 不改变交互式 Full profile 的 Registry。
+Full 用 EXP-002 和 FRESH-003 检查导出配置与 fresh-clone 契约。Release 核对选中的 Git tree 及固定的递归子模块，生成真实 ZIP。每周和手动 CI 在干净检出中从源码构建 CLI，在 Release 中执行全仓 Go 单测、race 和 vet。
 
 `doctor` 只诊断环境和状态；`verify` 只执行静态/结构验证；`test` 独占测试执行；
 `release` 只执行发布结构验证或复用 Release test profile。CI 直接调用

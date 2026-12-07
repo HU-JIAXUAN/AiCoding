@@ -14,20 +14,18 @@ import (
 )
 
 type FreshCloneReport struct {
-	SchemaVersion    int              `json:"schemaVersion"`
-	Profile          string           `json:"profile"`
-	OK               bool             `json:"ok"`
-	SourceMode       string           `json:"sourceMode"`
-	SourceRoot       string           `json:"sourceRoot"`
-	SourceTreeOID    string           `json:"sourceTreeOID"`
-	TempRoot         string           `json:"tempRoot"`
-	CloneRoot        string           `json:"cloneRoot"`
-	MaterializedRoot string           `json:"materializedRoot,omitempty"`
-	ManifestPath     string           `json:"manifestPath,omitempty"`
-	SourceManifest   *SourceManifest  `json:"sourceManifest,omitempty"`
-	KeptTemp         bool             `json:"keptTemp"`
-	Steps            []FreshCloneStep `json:"steps"`
-	Errors           []string         `json:"errors,omitempty"`
+	SchemaVersion  int              `json:"schemaVersion"`
+	Profile        string           `json:"profile"`
+	OK             bool             `json:"ok"`
+	SourceMode     string           `json:"sourceMode"`
+	SourceRoot     string           `json:"sourceRoot"`
+	SourceTreeOID  string           `json:"sourceTreeOID"`
+	TempRoot       string           `json:"tempRoot"`
+	CloneRoot      string           `json:"cloneRoot"`
+	SourceManifest *SourceManifest  `json:"sourceManifest,omitempty"`
+	KeptTemp       bool             `json:"keptTemp"`
+	Steps          []FreshCloneStep `json:"steps"`
+	Errors         []string         `json:"errors,omitempty"`
 }
 
 type FreshCloneStep struct {
@@ -143,12 +141,6 @@ func FreshClone(repo, profile string, keepTemp bool) (report FreshCloneReport) {
 		}
 		add(name, stepStarted, true, "passed", out)
 	}
-	stepStarted = time.Now()
-	if err := recordFreshCloneBaseline(repo, report.SourceTreeOID); err != nil {
-		add("transport.baseline", stepStarted, false, err.Error(), "")
-		return report
-	}
-	add("transport.baseline", stepStarted, true, "recorded successful true-clone tree", "")
 	return report
 }
 

@@ -2,13 +2,16 @@ package cache
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/JiaxI2/AiCoding/internal/gitx"
 	"github.com/JiaxI2/AiCoding/internal/kit"
 	"github.com/JiaxI2/AiCoding/internal/platform"
 	"github.com/JiaxI2/AiCoding/internal/validationevidence"
@@ -121,7 +124,7 @@ func planScope(repo string, spec artifactSpec, options CleanOptions) (scopePlan,
 	if spec.scope == ScopeTemp {
 		return planTempScope(repo, spec, options)
 	}
-	status, entries, err := scan(repo, spec)
+	status, entries, err := scan(repo, spec, spec.scope != ScopeTestResults)
 	if err != nil {
 		return scopePlan{}, err
 	}
@@ -141,17 +144,11 @@ func planScope(repo string, spec artifactSpec, options CleanOptions) (scopePlan,
 		}}
 		plan.retained = 0
 	case ScopeTestResults:
-		for index, entry := range entries {
-			protected, err := failedOrUnclearTestResult(entry.path)
-			if err != nil {
-				return scopePlan{}, err
-			}
-			if index < keep || protected {
-				continue
-			}
-			plan.entries = append(plan.entries, plannedFromArtifact(entry, "older than keep limit and not failed evidence"))
-			plan.retained--
+		plan.entries, err = testResultsToClean(repo, entries, keep)
+		if err != nil {
+			return scopePlan{}, err
 		}
+		plan.retained -= len(plan.entries)
 	case ScopeValidationReports:
 		referenced, err := referencedValidationReports(repo, spec.root)
 		if err != nil {
@@ -189,7 +186,7 @@ func planScope(repo string, spec artifactSpec, options CleanOptions) (scopePlan,
 }
 
 func planTempScope(repo string, spec artifactSpec, options CleanOptions) (scopePlan, error) {
-	status, entries, err := scan(repo, spec)
+	status, entries, err := scan(repo, spec, true)
 	if err != nil {
 		return scopePlan{}, err
 	}
@@ -294,28 +291,105 @@ func inferTempKind(name string) string {
 	return trimmed
 }
 
-func failedOrUnclearTestResult(path string) (bool, error) {
+func testResultsToClean(repo string, entries []artifactEntry, keep int) ([]plannedEntry, error) {
+	if len(entries) <= keep {
+		return nil, nil
+	}
+	cutoff := cacheNow().Add(-testFailureWindow).UnixNano()
+	failures := 0
+	var candidates []plannedEntry
+	for index, entry := range entries {
+		outcome, err := testResultOutcome(entry.path)
+		if err != nil {
+			return nil, err
+		}
+		reason := "completed report outside keep limit"
+		switch outcome {
+		case "FAIL":
+			failures++
+			if failures <= testFailureKeep || entry.modTime >= cutoff {
+				continue
+			}
+			reason = "completed failure outside recent and failure retention limits"
+		case "PASS", "PASS_WITH_WARNINGS":
+		default:
+			continue
+		}
+		if index >= keep {
+			candidates = append(candidates, plannedFromArtifact(entry, reason))
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	documented, err := documentedTestResults(repo)
+	if err != nil {
+		return nil, err
+	}
+	planned := make([]plannedEntry, 0, len(candidates))
+	for _, entry := range candidates {
+		if documented[filepath.Base(entry.path)] {
+			continue
+		}
+		entry.size, err = cachePathSize(entry.path)
+		if err != nil {
+			return nil, err
+		}
+		planned = append(planned, entry)
+	}
+	return planned, nil
+}
+
+func documentedTestResults(repo string) (map[string]bool, error) {
+	documented := map[string]bool{}
+	if _, err := os.Lstat(filepath.Join(repo, ".git")); os.IsNotExist(err) {
+		return documented, nil // No tracked documentation in a standalone output root.
+	} else if err != nil {
+		return nil, err
+	}
+	matches, err := gitx.Run(repo, "grep", "-I", "-h", "-o", "-E", "aicoding-global-test-[0-9]{8}-[0-9]{6}", "--", "*.md")
+	var exitErr *exec.ExitError
+	if err != nil && !(errors.As(err, &exitErr) && exitErr.ExitCode() == 1) {
+		return nil, fmt.Errorf("check test report references in tracked Markdown: %w", err)
+	}
+	for _, name := range strings.Fields(matches) {
+		documented[name] = true
+	}
+	return documented, nil
+}
+
+func testResultOutcome(path string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(path, "summary.json"))
 	if os.IsNotExist(err) {
-		return true, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	var summary struct {
 		Conclusion string `json:"conclusion"`
 		Fail       int    `json:"fail"`
 	}
-	if err := json.Unmarshal(raw, &summary); err != nil {
-		return true, nil
+	if err := json.Unmarshal(raw, &summary); err != nil || summary.Fail < 0 {
+		return "", nil
 	}
-	if summary.Fail > 0 || strings.EqualFold(strings.TrimSpace(summary.Conclusion), "FAIL") {
-		return true, nil
+	outcome := strings.ToUpper(strings.TrimSpace(summary.Conclusion))
+	if (summary.Fail > 0) != (outcome == "FAIL") {
+		return "", nil
 	}
-	if strings.TrimSpace(summary.Conclusion) == "" {
-		return true, nil
+	for _, file := range []string{"results.json", "report.md"} {
+		info, err := os.Lstat(filepath.Join(path, file))
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return "", nil
+		}
 	}
-	return false, nil
+	return outcome, nil
 }
 
 func referencedValidationReports(repo, reportRoot string) (map[string]bool, error) {
@@ -389,6 +463,15 @@ func removePlanned(spec artifactSpec, entry plannedEntry) error {
 	}
 	if spec.scope == ScopeTemp && !strings.HasPrefix(filepath.Base(target), platform.TempDirectoryPrefix) {
 		return fmt.Errorf("refuse to remove non-%s path: %s", platform.TempDirectoryPrefix, target)
+	}
+	if spec.scope == ScopeTestResults {
+		summary, err := os.Lstat(filepath.Join(target, "summary.json"))
+		if err != nil {
+			return fmt.Errorf("recheck report before removal: %w", err)
+		}
+		if !summary.Mode().IsRegular() || summary.ModTime().UnixNano() != entry.modTime {
+			return fmt.Errorf("report changed since retention planning: %s", target)
+		}
 	}
 	if entry.directory {
 		return os.RemoveAll(target)

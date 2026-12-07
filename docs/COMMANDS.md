@@ -126,25 +126,21 @@ CI 的私有 Skills 检出使用单仓库只读 Deploy Key，并跟随 gitlink �
 |---|---|
 | `bin/aicoding.exe test` | 默认 Smoke：本地配置、CLI、文档与治理检查，不运行全仓 Go 单测或 C Kit 编译。 |
 | `bin/aicoding.exe test --profile Full` | 全仓 Go 单测、Staticcheck、CLI/JSON 与领域集成；DocSync 全仓只执行一次。 |
-| `bin/aicoding.exe test --profile Release` | Full 覆盖，加登记并发包 race、独立 vet、漏洞扫描及发布产物验证。 |
+| `bin/aicoding.exe test --profile Release` | 在全仓 Go 单测中同时运行 race 和 vet，校验漏洞、随包 C/电机模块、Skills、安装计划、发布说明、源码和 ZIP。 |
 
 Smoke/Full 默认接受开发工作区，无需重复传 `--allow-dirty --reuse off`；dirty subject 不查询或
 发布可复用 Receipt。Release 仍要求干净 subject，显式 `--allow-dirty` 仅用于不可复用诊断。
 `doctor perf --json` 保留为按需性能诊断，不作为源码验收的自动 Required gate。
 
-Release 的 GO-002 从 `config/impact-policy.json` 的 `raceScope.packages` 投影命令，GO-007
-继续检查并发包登记；`go test -race ./...` 保留为显式诊断。Full 不重复执行普通与 race 测试。
-Full 不创建 ZIP 或物化发布源码；这些动作由 Release 执行。
+Release 的 GO-001 默认运行 `go test -race -vet=all ./...`。若工具链明确不支持 race，则运行 `go test -vet=all ./...`，并由 GO-002 报告原因。strict 模式将该告警视为失败。
 
-构建工具链固定为 `go.mod` 的 Go 1.26.11 安全补丁，CI 四处 `setup-go`、三份入口 README
+构建工具链固定为 `go.mod` 的 Go 1.26.11 安全补丁，CI 共享的 `setup-go` 步骤、三份入口 README
 badge 与依赖治理锚点同步；Go 语言最低版本仍为 1.22。升级后重新构建 CLI，再生成该 Tree
 的验证凭据；工具链变化不会沿用旧的 Receipt。
 
-Full/Release 执行固定版本的 Staticcheck `v0.7.0`（GO-005，零 finding，失败为 REQUIRED）；Release 另执行
+Full 执行固定版本的 Staticcheck `v0.7.0`（GO-005，零 finding，失败为 REQUIRED）；Release 另执行
 govulncheck `v1.6.0`（GO-006，真实漏洞为 REQUIRED；仅可识别的网络访问失败降级为 WARN）。
-Release 仍执行真实 `export --zip`；其 FRESH-001 从当前验证 Tree 与本地递归 gitlink 物化
-无 `.git` 源码树并重建 CLI、执行 `release verify`。显式 `fresh-clone --profile Release` 与
-每周 schedule 保留远端传输/clone 覆盖；两者分别报告 `sourceMode=materialized|cloned`。
+Release 运行真实的 `export --zip`。FRESH-001 直接核对验证树的发布入口与递归子模块检出，报告 `sourceMode=git-tree`。独立运行 `fresh-clone --profile Release` 会创建新检出并报告 `sourceMode=cloned`。
 
 到期的兼容命令已从 catalog、router 和 help 删除；旧写法返回 usage error（退出码 2），
 不会再静默转发。`lifecycle` 现在要求显式 `--scope kit|mcp|runtime-skill|repo-context|all`。
@@ -216,7 +212,7 @@ Fast Path 的稳定 cache identity 为 `.aicoding/cache/fast-path`；旧的 vers
 | scope | 路径 | `clean` 策略 |
 |---|---|---|
 | `fast-path` | `.aicoding/cache/fast-path` | 全部删除，可重新生成。 |
-| `test-results` | `test-results/aicoding-global-test-*` | 保留最近 N 份（默认 5）并额外保留全部 FAIL 或无法判定结论的证据。 |
+| `test-results` | `test-results/aicoding-global-test-YYYYMMDD-HHMMSS` | 保留最近 N 份（默认 5）、最近 3 份完整 FAIL，以及过去 24 小时的所有 FAIL。保留未完成、结论异常和已跟踪 Markdown 按目录名引用的报告。自定义名称的输出由创建者管理。 |
 | `validation-reports` | `<git-common-dir>/aicoding/validation/reports/*` | 仅删除没有 Receipt 或 commit alias 引用的报告；完整性读取复用 Validation Evidence store。 |
 | `temp` | `%TEMP%/aicoding-*` | 通过 `<git-common-dir>/aicoding/temp-ledger.jsonl` 追踪；默认保留 24h 内目录、最近 3 个失败现场及全部 `investigating` 现场。只匹配严格小写前缀。 |
 | `work-state` | `.aicoding/state/work/*` | 只报告大小；审计轨迹（尤其 `attempts.jsonl`）不允许由 cache 清理。 |
@@ -482,8 +478,7 @@ App Server 报告使用 `tokenUsage.total` 作为会话累计值，并使用
 所有依赖 `ensure-bin` 的公开 Task 使用 Task checksum 比较 `cmd/**/*.go`、`internal/**/*.go`、
 `go.mod` 与 `go.sum`；仅输入变化或 `bin/aicoding.exe` 缺失时直接执行一次 `go build`。
 Task 的 `.task/` checksum 元数据属于已登记且被 Git 忽略的本地 runtime-state。
-测试 Registry 的 BOOT-002 只运行 `bootstrap --no-build` 验证 CLI/JSON 契约，BOOT-003
-在进程内验证 repo、Go、Git、go.mod 与 bin 前置条件，不重复构建 CLI。默认 `task setup`
+BOOT-002 通过 `bootstrap --no-build` 一次检查前置条件和 CLI/JSON 契约。默认 `task setup`
 仍执行带 build 的 `bootstrap`；`internal/bootstrap` 使用隔离的临时 Go module 单测真实覆盖
 `Options{Build:true}` 和二进制落盘，不把真实构建重新加入任何测试 profile。
 
@@ -498,27 +493,7 @@ Task 的 `.task/` checksum 元数据属于已登记且被 Git 忽略的本地 ru
 专项复现与Schema见[电机工程工具](../CodingKit/tools/motor-engineering/README.md)和
 [算法Primitive](../CodingKit/modules/common/controller/motor/README.md)；默认只读，不操作设备。
 
-当前默认 CI workflow 是 `.github/workflows/aicoding-ci.yml`：
-
-```text
-go build -o bin/aicoding.exe ./cmd/aicoding
-.\bin\aicoding.exe test --profile Smoke --json
-```
-
-手动或定时 release job 运行：
-
-```text
-bin\aicoding.exe test --profile Release --json
-```
-
-同一个每周 schedule（也可手动触发）另设 clean-clone Full job：
-
-```text
-bin\aicoding.exe fresh-clone --profile Full --json
-```
-
-该 job 在临时递归 clone 中重新构建 CLI 并执行 `go test ./...`，专门发现子模块、gitignore、
-干净检出或 Go 构建漂移；它不回填到日常 `test --profile Full` 的成本边界。
+PR 和 push 从检出的源码构建 CLI 并运行 `test --profile Full`。每周及手动 CI 从干净的递归检出构建 CLI，使用空 Go 构建和模块缓存运行 `test --profile Release --reuse off`，上传 ZIP、清单与 SHA-256，然后执行 `--verify-reuse` 审计并上传测试证据。Doctor 性能检查独立运行。
 
 CI 不额外调用 `doctor` 或 `verify` 聚合器；唯一 test Registry 已直接登记相应 leaf gate，
 避免同一检查在一个 job 中重复执行。

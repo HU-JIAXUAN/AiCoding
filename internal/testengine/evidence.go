@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/JiaxI2/AiCoding/internal/kit"
 	"github.com/JiaxI2/AiCoding/internal/registry"
 	"github.com/JiaxI2/AiCoding/internal/validationevidence"
 )
 
-const evidenceImplVersion = 6
+const evidenceImplVersion = 7
 
 var executeTestCases = runAll
 
@@ -26,14 +28,33 @@ var captureValidationSubject = func(repository validationevidence.Repository) (v
 func failClosedReuseError(decision validationevidence.ReuseDecision) error {
 	switch decision.Code {
 	case validationevidence.CodeReceiptInvalid, validationevidence.CodeFingerprintInvalid, validationevidence.CodeStoreError:
-		return &validationevidence.Error{
-			Code:           decision.Code,
-			Message:        decision.Reason,
-			RequiredAction: decision.RequiredAction,
-		}
+		return reuseDecisionError(decision)
 	default:
 		return nil
 	}
+}
+
+func reuseDecisionError(decision validationevidence.ReuseDecision) error {
+	return &validationevidence.Error{Code: decision.Code, Message: decision.Reason, RequiredAction: decision.RequiredAction}
+}
+
+// CheckCheckoutReuse rechecks the live Release prerequisite that can change
+// without changing the subject tree or the superproject's porcelain status.
+func CheckCheckoutReuse(ctx context.Context, repo, tree string, decision validationevidence.ReuseDecision) validationevidence.ReuseDecision {
+	if !decision.Hit || decision.Receipt.Fingerprint.Profile != ProfileRelease {
+		return decision
+	}
+	start := time.Now()
+	source := kit.VerifyReleaseSource(ctx, repo, tree)
+	decision.CheckDurationMS += time.Since(start).Milliseconds()
+	if !source.OK {
+		return validationevidence.ReuseDecision{
+			Code: validationevidence.CodeSubjectNotReusable, Reason: strings.Join(source.Errors, "; "),
+			RequiredAction:  "restore clean submodule checkouts at the selected gitlinks, then retry",
+			CheckDurationMS: decision.CheckDurationMS,
+		}
+	}
+	return decision
 }
 
 func failClosedReportError(report Report) error {

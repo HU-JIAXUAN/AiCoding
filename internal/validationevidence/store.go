@@ -317,7 +317,7 @@ func (r Repository) writeReportDir(identity, node string, reports ReportBundle) 
 		}
 		artifacts = append(artifacts, ReportArtifact{Name: name, Digest: digestBytes(contents[name])})
 	}
-	if err := os.Rename(tempDir, finalDir); err != nil {
+	if err := renameReportDir(tempDir, finalDir); err != nil {
 		if existing, readErr := r.readReportArtifacts(identity, node); readErr == nil {
 			return existing, nil
 		}

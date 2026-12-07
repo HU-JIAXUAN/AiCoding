@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -119,7 +120,7 @@ func runValidationExplain(args []string, start time.Time) (report.Result, error)
 	if err != nil {
 		return validationFailure("validation explain", repo, start, "cannot compute validation identity", err)
 	}
-	check := store.Check(subject, fingerprint)
+	check := testengine.CheckCheckoutReuse(context.Background(), repo, subject.TreeOID, store.Check(subject, fingerprint))
 	decision := "miss"
 	var reference *validationevidence.Receipt
 	referenceSelection := ""
@@ -258,7 +259,7 @@ func runValidationCheck(args []string, start time.Time) (report.Result, error) {
 	if err != nil {
 		return validationFailure("validation check", repo, start, "cannot compute validation identity", err)
 	}
-	decision := store.Check(subject, fingerprint)
+	decision := testengine.CheckCheckoutReuse(context.Background(), repo, subject.TreeOID, store.Check(subject, fingerprint))
 	aliasBound := false
 	if decision.Hit && *bindAliasArg {
 		if decision.Receipt == nil {

@@ -24,6 +24,8 @@ const (
 	ScopePins              Scope = "pins"
 
 	DefaultTestResultKeep = 5
+	testFailureKeep       = 3
+	testFailureWindow     = 24 * time.Hour
 	DefaultTempKeep       = 3
 	testResultWarnCount   = 20
 	testResultWarnBytes   = 50 * 1024 * 1024
@@ -118,7 +120,7 @@ func Status(repo string) (StatusResult, error) {
 	specs := registry(repo)
 	result := StatusResult{Scopes: make([]ScopeStatus, 0, len(specs))}
 	for _, spec := range specs {
-		status, _, err := scan(repo, spec)
+		status, _, err := scan(repo, spec, true)
 		if err == nil && spec.scope == ScopeTemp {
 			status, err = annotateTempStatus(repo, status)
 		}
@@ -138,7 +140,7 @@ func BloatWarnings(status StatusResult) []string {
 		switch scope.Scope {
 		case ScopeTestResults:
 			if scope.EntryCount > testResultWarnCount || scope.SizeBytes > testResultWarnBytes {
-				warnings = append(warnings, fmt.Sprintf("test results use %d entries / %d bytes; run `aicoding cache clean --scope test-results --json`", scope.EntryCount, scope.SizeBytes))
+				warnings = append(warnings, fmt.Sprintf("test results use %d entries / %d bytes; run `aicoding cache clean --scope test-results --dry-run --json`", scope.EntryCount, scope.SizeBytes))
 			}
 		case ScopeTemp:
 			if scope.EntryCount > tempWarnCount || scope.SizeBytes > tempWarnBytes {
@@ -173,9 +175,13 @@ func registry(repo string) []artifactSpec {
 		},
 		{
 			scope: ScopeTestResults, root: platform.RepoPath(repo, "test-results"),
-			displayPath: "test-results/aicoding-global-test-*", policy: "keep-latest-5-plus-all-failures",
+			displayPath: "test-results/aicoding-global-test-*", policy: "keep-latest-5-plus-3-failures-recent-24h-failures-incomplete-and-documented",
 			cleanByDefault: true, cleanable: true,
-			match: func(name string) bool { return strings.HasPrefix(name, "aicoding-global-test-") },
+			match: func(name string) bool {
+				stamp, found := strings.CutPrefix(name, "aicoding-global-test-")
+				_, err := time.Parse("20060102-150405", stamp)
+				return found && len(stamp) == len("20060102-150405") && err == nil
+			},
 		},
 		{
 			scope: ScopeValidationReports, root: validationRoot,
@@ -272,7 +278,7 @@ func sameTempRepo(left, right string) bool {
 	return tempPathKey(left) == tempPathKey(right)
 }
 
-func scan(repo string, spec artifactSpec) (ScopeStatus, []artifactEntry, error) {
+func scan(repo string, spec artifactSpec, measureBytes bool) (ScopeStatus, []artifactEntry, error) {
 	status := ScopeStatus{Scope: spec.scope, Path: spec.displayPath, Policy: spec.policy}
 	info, err := os.Stat(spec.root)
 	if os.IsNotExist(err) {
@@ -298,19 +304,22 @@ func scan(repo string, spec artifactSpec) (ScopeStatus, []artifactEntry, error) 
 	}
 	entries := make([]artifactEntry, 0, len(children))
 	for _, child := range children {
-		if spec.scope == ScopeTemp && !child.IsDir() {
+		if (spec.scope == ScopeTemp || spec.scope == ScopeTestResults) && !child.IsDir() {
 			continue
 		}
 		if spec.match != nil && !spec.match(child.Name()) {
 			continue
 		}
 		path := filepath.Join(spec.root, child.Name())
-		size, err := cachePathSize(path)
-		if err != nil {
-			if spec.scope == ScopeTemp && os.IsNotExist(err) {
-				continue
+		var size int64
+		if measureBytes {
+			size, err = cachePathSize(path)
+			if err != nil {
+				if spec.scope == ScopeTemp && os.IsNotExist(err) {
+					continue
+				}
+				return status, nil, err
 			}
-			return status, nil, err
 		}
 		childInfo, err := child.Info()
 		if err != nil {

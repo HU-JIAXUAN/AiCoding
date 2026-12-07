@@ -198,12 +198,12 @@ func TestLoadChangeImpactPolicyRejectsUnsafeConfiguration(t *testing.T) {
 	}{
 		{
 			name: "unsupported profile",
-			content: `{"schemaVersion":1,"raceScope":{},"changeVerify":{"defaultProfile":"Quick","rules":[{"pattern":"docs/**","profile":"Smoke","reason":"docs"}]}}
+			content: `{"schemaVersion":1,"changeVerify":{"defaultProfile":"Quick","rules":[{"pattern":"docs/**","profile":"Smoke","reason":"docs"}]}}
 `,
 		},
 		{
 			name: "path traversal",
-			content: `{"schemaVersion":1,"raceScope":{},"changeVerify":{"defaultProfile":"Full","rules":[{"pattern":"../**","profile":"Smoke","reason":"unsafe"}]}}
+			content: `{"schemaVersion":1,"changeVerify":{"defaultProfile":"Full","rules":[{"pattern":"../**","profile":"Smoke","reason":"unsafe"}]}}
 `,
 		},
 	} {
@@ -221,7 +221,6 @@ func writeChangeImpactPolicy(t *testing.T, repo string) {
 	t.Helper()
 	content := `{
   "schemaVersion": 1,
-  "raceScope": {},
   "changeVerify": {
     "defaultProfile": "Full",
     "rules": [

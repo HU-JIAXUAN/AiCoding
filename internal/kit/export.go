@@ -2,10 +2,11 @@ package kit
 
 import (
 	"archive/zip"
-	"context"
+	"compress/flate"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,7 +17,6 @@ import (
 
 	"github.com/JiaxI2/AiCoding/internal/gitx"
 	"github.com/JiaxI2/AiCoding/internal/platform"
-	"github.com/JiaxI2/AiCoding/internal/runner"
 )
 
 type ExportOptions struct {
@@ -70,6 +70,16 @@ func ExportKit(repo string, entry RegistryKit, manifest Manifest, command Comman
 		return result, errorsf("export include paths did not match: %s", strings.Join(missing, ", "))
 	}
 	if opts.DryRun {
+		for _, rel := range files {
+			info, err := os.Stat(platform.RepoPath(repo, rel))
+			if err != nil || !info.Mode().IsRegular() {
+				if err == nil {
+					err = errors.New("not a regular file")
+				}
+				result.OK, result.Status = false, "failed"
+				return result, fmt.Errorf("export input %s: %w", rel, err)
+			}
+		}
 		result.Status = "dry-run"
 		return result, nil
 	}
@@ -78,19 +88,13 @@ func ExportKit(repo string, entry RegistryKit, manifest Manifest, command Comman
 		outName = entry.ID + "-" + manifest.Version + ".zip"
 	}
 	out := platform.RepoPath(repo, filepath.ToSlash(filepath.Join(".aicoding", "packages", outName)))
-	if err := writeZip(repo, out, files); err != nil {
-		return result, err
-	}
-	sha, err := fileSHA256(out)
+	sha, err := exportArchive(repo, out, files, nil)
 	if err != nil {
-		return result, err
-	}
-	shaFile := out + ".sha256"
-	if err := os.WriteFile(shaFile, []byte(fmt.Sprintf("%s  %s\n", sha, filepath.Base(out))), 0o644); err != nil {
+		result.OK, result.Status = false, "failed"
 		return result, err
 	}
 	result.PackageFile = out
-	result.Sha256File = shaFile
+	result.Sha256File = out + ".sha256"
 	result.Sha256 = sha
 	return result, nil
 }
@@ -125,53 +129,36 @@ func ExportBundle(repo string, version string) (PackageResult, error) {
 	out := platform.RepoPath(repo, filepath.ToSlash(filepath.Join("dist", name)))
 	manifestFile := out + ".manifest.json"
 	shaFile := out + ".sha256"
-	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-		return PackageResult{}, err
-	}
-	if err := writeZip(repo, out, files); err != nil {
-		return PackageResult{}, err
-	}
-	sha, err := fileSHA256(out)
-	if err != nil {
-		return PackageResult{}, err
-	}
-	entries, err := fileManifestEntries(repo, files)
-	if err != nil {
-		return PackageResult{}, err
-	}
 	commit, _ := gitx.Run(repo, "rev-parse", "HEAD")
 	branch, _ := gitx.Run(repo, "branch", "--show-current")
-	manifest := BundleManifest{SchemaVersion: 1, Name: "AiCoding", Version: version, GeneratedAt: time.Now().UTC(), GitCommit: strings.TrimSpace(commit), GitBranch: strings.TrimSpace(branch), PackageFile: filepath.Base(out), Sha256: sha, Files: entries}
-	b, err := json.MarshalIndent(manifest, "", "  ")
+	manifest := BundleManifest{SchemaVersion: 1, Name: "AiCoding", Version: version, GeneratedAt: time.Now().UTC(), GitCommit: strings.TrimSpace(commit), GitBranch: strings.TrimSpace(branch), PackageFile: filepath.Base(out)}
+	sha, err := exportArchive(repo, out, files, &manifest)
 	if err != nil {
 		return PackageResult{}, err
 	}
-	if err := os.WriteFile(manifestFile, append(b, '\n'), 0o644); err != nil {
-		return PackageResult{}, err
-	}
-	if err := os.WriteFile(shaFile, []byte(fmt.Sprintf("%s  %s\n", sha, filepath.Base(out))), 0o644); err != nil {
-		return PackageResult{}, err
-	}
-	return PackageResult{OK: true, Status: "ok", PackageFile: out, ManifestFile: manifestFile, Sha256File: shaFile, Sha256: sha, IncludedFilesCount: len(files), ExcludedFilesCount: len(excluded), Files: entries}, nil
+	return PackageResult{OK: true, Status: "ok", PackageFile: out, ManifestFile: manifestFile, Sha256File: shaFile, Sha256: sha, IncludedFilesCount: len(files), ExcludedFilesCount: len(excluded), Files: manifest.Files}, nil
 }
 
 func collectRepoFiles(repo string) ([]string, []string, error) {
-	out, err := gitx.Run(repo, "-c", "core.quotePath=false", "ls-files")
+	out, err := gitx.Run(repo, "ls-files", "--stage", "-z")
 	if err != nil {
 		return nil, nil, err
 	}
 	files := []string{}
 	excluded := []string{}
-	for _, line := range strings.Split(out, "\n") {
-		rel := filepath.ToSlash(strings.TrimSpace(line))
-		if rel == "" {
+	for _, record := range strings.Split(out, "\x00") {
+		if record == "" {
 			continue
 		}
-		if info, statErr := os.Stat(platform.RepoPath(repo, rel)); statErr != nil || info.IsDir() {
-			excluded = append(excluded, rel)
-			continue
+		meta, rel, ok := strings.Cut(record, "\t")
+		fields := strings.Fields(meta)
+		if !ok || rel == "" || len(fields) != 3 {
+			return nil, nil, fmt.Errorf("invalid git ls-files --stage record %q", record)
 		}
-		if shouldExcludeBundlePath(rel, false) {
+		if fields[2] != "0" {
+			return nil, nil, fmt.Errorf("cannot export unmerged index entry %q", rel)
+		}
+		if fields[0] == "160000" || shouldExcludeBundlePath(rel) {
 			excluded = append(excluded, rel)
 			continue
 		}
@@ -182,7 +169,7 @@ func collectRepoFiles(repo string) ([]string, []string, error) {
 	return files, excluded, nil
 }
 
-func shouldExcludeBundlePath(rel string, isDir bool) bool {
+func shouldExcludeBundlePath(rel string) bool {
 	lower := strings.ToLower(filepath.ToSlash(rel))
 	prefixes := []string{".git", "bin", ".aicoding/packages", ".aicoding/state", ".aicoding/tmp", ".aicoding/cache", ".aicoding/reports", ".agentpatch", ".ai-debug-repair", ".pytest_cache", "node_modules", ".venv", "venv"}
 	for _, p := range prefixes {
@@ -280,124 +267,168 @@ func simpleGlob(pattern, rel string) bool {
 
 func globRegex(pattern string) string { return strings.ReplaceAll(pattern, "**", "*") }
 
-func writeZip(repo, out string, rels []string) error {
-	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-		return err
+// Stage the complete export before replacing any visible output.
+func exportArchive(repo, out string, rels []string, manifest *BundleManifest) (_ string, err error) {
+	dir, name := filepath.Dir(out), filepath.Base(out)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
 	}
-	tmp := fmt.Sprintf("%s.%d.tmp", out, time.Now().UnixNano())
-	_ = os.Remove(tmp)
-	f, err := os.Create(tmp)
+	stage, err := os.MkdirTemp(dir, ".export-*")
 	if err != nil {
-		return err
+		return "", err
 	}
-	zw := zip.NewWriter(f)
-	for _, rel := range rels {
-		full := platform.RepoPath(repo, rel)
-		info, err := os.Stat(full)
-		if err != nil {
-			zw.Close()
-			f.Close()
-			return err
+	defer func() {
+		if !errors.Is(err, errExportRollback) {
+			os.RemoveAll(stage)
 		}
-		header, err := zip.FileInfoHeader(info)
-		if err != nil {
-			zw.Close()
-			f.Close()
-			return err
-		}
-		header.Name = rel
-		header.Method = zip.Deflate
-		w, err := zw.CreateHeader(header)
-		if err != nil {
-			zw.Close()
-			f.Close()
-			return err
-		}
-		in, err := os.Open(full)
-		if err != nil {
-			zw.Close()
-			f.Close()
-			return err
-		}
-		_, copyErr := io.Copy(w, in)
-		closeErr := in.Close()
-		if copyErr != nil {
-			zw.Close()
-			f.Close()
-			return copyErr
-		}
-		if closeErr != nil {
-			zw.Close()
-			f.Close()
-			return closeErr
-		}
+	}()
+	sha, err := writeArchive(repo, filepath.Join(stage, name), rels, manifest)
+	if err != nil {
+		return "", err
 	}
-	if err := zw.Close(); err != nil {
-		f.Close()
-		return err
+	sidecars := []string{".sha256"}
+	if err := os.WriteFile(filepath.Join(stage, name+".sha256"), []byte(fmt.Sprintf("%s  %s\n", sha, name)), 0o644); err != nil {
+		return "", err
 	}
-	if err := f.Close(); err != nil {
-		return err
+	if manifest != nil {
+		manifest.Sha256 = sha
+		b, err := json.MarshalIndent(manifest, "", "  ")
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(stage, name+".manifest.json"), append(b, '\n'), 0o644); err != nil {
+			return "", err
+		}
+		sidecars = append(sidecars, ".manifest.json")
 	}
-	_ = os.Remove(out)
-	return os.Rename(tmp, out)
+	if err := publishArchive(stage, out, sidecars); err != nil {
+		return "", err
+	}
+	return sha, nil
 }
 
-func fileManifestEntries(repo string, rels []string) ([]FileManifestEntry, error) {
-	tasks := make([]runner.Task, 0, len(rels))
-	for _, rel := range rels {
-		rel := rel
-		tasks = append(tasks, runner.Task{
-			ID:    rel,
-			Group: "export-manifest",
-			Run: func(context.Context) runner.TaskResult {
-				full := platform.RepoPath(repo, rel)
-				info, err := os.Stat(full)
-				if err != nil {
-					return runner.TaskResult{OK: false, Errors: []string{err.Error()}}
-				}
-				sha, err := fileSHA256(full)
-				if err != nil {
-					return runner.TaskResult{OK: false, Errors: []string{err.Error()}}
-				}
-				return runner.TaskResult{OK: true, Data: FileManifestEntry{Path: rel, Size: info.Size(), SHA256: sha}}
-			},
-		})
-	}
+var errExportRollback = errors.New("could not restore export sidecar")
 
-	entries := make([]FileManifestEntry, 0, len(rels))
-	errs := []string{}
-	for _, result := range runner.Run(context.Background(), tasks, runner.Options{}) {
-		if !result.OK {
-			for _, errText := range result.Errors {
-				errs = append(errs, result.ID+": "+errText)
+// Publish the ZIP last. A failed replacement restores the previous sidecars.
+// Concurrent CLI exports may build in parallel but must retry a busy publication.
+func publishArchive(stage, out string, sidecars []string) (err error) {
+	unlock, err := lockArchivePublication(out)
+	if err != nil {
+		return fmt.Errorf("lock archive publication: %w", err)
+	}
+	defer unlock()
+	staged := filepath.Join(stage, filepath.Base(out))
+	for _, suffix := range sidecars {
+		target, backup := out+suffix, staged+suffix+".old"
+		info, statErr := os.Lstat(target)
+		switch {
+		case statErr == nil:
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("export sidecar is not a regular file: %s", target)
 			}
-			continue
+			if err := os.Rename(target, backup); err != nil {
+				return err
+			}
+			defer func() {
+				if err != nil {
+					if restoreErr := os.Rename(backup, target); restoreErr != nil {
+						err = errors.Join(err, fmt.Errorf("%w from %s: %w", errExportRollback, backup, restoreErr))
+					}
+				}
+			}()
+		case os.IsNotExist(statErr):
+			defer func() {
+				if err != nil {
+					if removeErr := os.Remove(target); removeErr != nil && !os.IsNotExist(removeErr) {
+						err = errors.Join(err, removeErr)
+					}
+				}
+			}()
+		default:
+			return statErr
 		}
-		entry, ok := result.Data.(FileManifestEntry)
-		if !ok {
-			errs = append(errs, result.ID+": invalid export manifest result")
-			continue
+		if err := os.Rename(staged+suffix, target); err != nil {
+			return err
 		}
-		entries = append(entries, entry)
 	}
-	if len(errs) > 0 {
-		return nil, errorsf(strings.Join(errs, "; "))
-	}
-	return entries, nil
+	return os.Rename(staged, out)
 }
 
-func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
+func writeArchive(repo, path string, rels []string, manifest *BundleManifest) (string, error) {
+	file, err := os.Create(path)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	archiveHash := sha256.New()
+	archive := zip.NewWriter(io.MultiWriter(file, archiveHash))
+	// Level 4 keeps full-repository bundles near the standard ZIP size. Entries
+	// are written sequentially, so reuse one compressor for the whole archive.
+	var compressor *flate.Writer
+	archive.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) {
+		if compressor != nil {
+			compressor.Reset(w)
+			return compressor, nil
+		}
+		var err error
+		compressor, err = flate.NewWriter(w, 4)
+		return compressor, err
+	})
+	if manifest != nil {
+		manifest.Files = make([]FileManifestEntry, 0, len(rels))
+	}
+	buf := make([]byte, 64*1024)
+	for _, rel := range rels {
+		entry, err := addArchiveFile(archive, repo, rel, buf, manifest != nil)
+		if err != nil {
+			file.Close()
+			return "", fmt.Errorf("archive %s: %w", rel, err)
+		}
+		if manifest != nil {
+			manifest.Files = append(manifest.Files, entry)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		file.Close()
 		return "", err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	if err := file.Close(); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(archiveHash.Sum(nil)), nil
+}
+
+func addArchiveFile(archive *zip.Writer, repo, rel string, buf []byte, withHash bool) (_ FileManifestEntry, err error) {
+	entry := FileManifestEntry{Path: rel}
+	src, err := os.Open(platform.RepoPath(repo, rel))
+	if err != nil {
+		return entry, err
+	}
+	defer func() { err = errors.Join(err, src.Close()) }()
+	info, err := src.Stat()
+	if err != nil {
+		return entry, err
+	}
+	if !info.Mode().IsRegular() {
+		return entry, errors.New("not a regular file")
+	}
+	header, err := zip.FileInfoHeader(info)
+	if err != nil {
+		return entry, err
+	}
+	header.Name = rel
+	header.Method = zip.Deflate
+	dest, err := archive.CreateHeader(header)
+	if err != nil {
+		return entry, err
+	}
+	if !withHash {
+		entry.Size, err = io.CopyBuffer(dest, src, buf)
+		return entry, err
+	}
+	digest := sha256.New()
+	entry.Size, err = io.CopyBuffer(dest, io.TeeReader(src, digest), buf)
+	entry.SHA256 = hex.EncodeToString(digest.Sum(nil))
+	return entry, err
 }
 
 func readConfigVersion(repo string) string {

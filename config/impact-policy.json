@@ -1,16 +1,5 @@
 {
   "schemaVersion": 1,
-  "raceScope": {
-    "packages": [
-      "internal/kit",
-      "internal/mcpcontrol",
-      "internal/report/tokenusage",
-      "internal/runner",
-      "internal/testengine",
-      "internal/validationevidence"
-    ],
-    "reason": "Packages containing goroutines, channels, sync primitives, shared state, or concurrent file writes."
-  },
   "changeVerify": {
     "defaultProfile": "Full",
     "rules": [
