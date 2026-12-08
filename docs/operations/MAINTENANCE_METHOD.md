@@ -98,14 +98,11 @@ stores its private half in the AiCoding Actions secret `CODEX_SKILLS_DEPLOY_KEY`
 The deploy key must have `read_only: true`. No personal token or private key belongs
 in repository files, reports, artifacts, or logs.
 
-The workflow checks out AiCoding over HTTPS, resolves the exact Skills gitlink,
-and checks out that commit through the pinned checkout Action using SSH. It then
-initializes all recursive submodules. The checkout Action owns temporary key files
-and post-job cleanup. Its SSH command is exported for later true-clone probes;
-the URL rewrite applies only to the private Codex-Skills repository. Job-scoped
-runner Git configuration enables long paths. Full and Release share one job definition.
-Recursive submodule initialization overlaps compilation of the CLI package. The final
-executable is linked after both operations succeed so its VCS metadata reflects the complete checkout.
+The workflow checks out AiCoding over HTTPS and uses the deploy key to check out
+the exact Skills gitlink over SSH. The checkout Action removes its credentials
+before the next step. Full and Release initialize the remaining public submodules
+over HTTPS, then build the CLI once from the complete checkout. The weekly Go
+audit uses the main repository and the pinned Skills files directly.
 Fork PRs do not receive the repository secret and cannot run private-dependency tests.
 
 To rotate access, generate a dedicated key pair, register the public key as a new

@@ -485,7 +485,7 @@ BOOT-002 通过 `bootstrap --no-build` 一次检查前置条件和 CLI/JSON 契�
 |---|---|---|
 | PR 或 push | Full | 行为回归报告 |
 | 手动发布 | 在空 Go 缓存上从检出源码构建 CLI，运行一次 Release | `release-package` 包含 ZIP、文件清单和 SHA-256，检查报告存入 `release-gate-evidence` |
-| 每周审计 | 四个交付包的 race 与完整 vet，以及两个 Go 入口的可达漏洞扫描 | 两项审计独立记录在 Actions 日志中 |
+| 每周审计 | 检出主仓和固定版本的 Skills，运行四个交付包的 race 与完整 vet，以及两个 Go 入口的可达漏洞扫描 | 两项审计独立记录在 Actions 日志中 |
 | 手动发布时勾选 `audit` | 上传发布包后追加同样的两项审计 | 审计失败单独报告，已上传的包仍可下载 |
 
 本地可复现审计命令：

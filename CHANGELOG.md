@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **perf(ci)**：Full 和手动 Release 完成递归检出后只构建一次 CLI。每周 Go 审计只检出主仓和固定版本的 Skills，部署密钥仅用于检出 Skills。 / Build the CLI once for Full and Release, limit the weekly checkout to its inputs, and scope the deploy key to the private checkout.
+
 - **fix(plugin)**：AiCoding 插件跟随 Codex-Skills 提交 `454b191`。更新命令将旧安装迁移到 Codex 的 `local` 目录，按源码提交和内容摘要检查安装结果。 / Follow the pinned Codex-Skills commit and migrate existing installs to the unversioned Codex cache slot.
 
 - **perf(release)**：普通 Release 依次核对源码和递归子模块、验证发布说明、生成 ZIP、清单及 SHA-256。已有收据仍可供 main 和标签推送核对，每次发布都重新出包。Go、C、电机与安装行为由 Full 验证，race、vet 和可达漏洞扫描由每周或手动审计执行。 / Build each release package from verified sources, keep exact-tree push receipts, and run behavioral and security checks separately.

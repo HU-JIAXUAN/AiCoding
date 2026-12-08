@@ -44,8 +44,13 @@ jobs:
           repository: HU-JIAXUAN/Codex-Skills
           ref: ${{ steps.skills-pin.outputs.commit }}
           path: CodingKit/agents/skills
-          fetch-depth: 1
+          persist-credentials: false
           ssh-key: ${{ secrets.CODEX_SKILLS_DEPLOY_KEY }}
+
+      - name: Initialize remaining submodules for Full or Release
+        if: github.event_name != 'schedule'
+        shell: cmd
+        run: git -c core.longpaths=true submodule update --init --recursive --depth 1 --jobs 6
 
       - name: Isolate cold Go caches
         if: github.event_name == 'workflow_dispatch'
@@ -59,7 +64,8 @@ jobs:
           go-version: '1.26.11'
           cache: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
-      - name: Report effective Go version
+      - name: Verify Go toolchain and build CLI for Full or Release
+        id: build
         shell: pwsh
         run: |
           $match = [regex]::Match((Get-Content go.mod -Raw), '(?m)^toolchain\s+(go\S+)\s*$')
@@ -68,30 +74,9 @@ jobs:
           $actual = (go env GOVERSION).Trim()
           go version
           if ($actual -ne $expected) { throw "effective Go version $actual does not match go.mod toolchain $expected" }
-
-      - name: Initialize recursive submodules and build CLI for Full or Release
-        id: build
-        shell: bash
-        run: |
-          set -euo pipefail
-          export GIT_SSH_COMMAND
-          GIT_SSH_COMMAND=$(git -C CodingKit/agents/skills config --get core.sshCommand)
-          test -n "$GIT_SSH_COMMAND"
-          echo "GIT_SSH_COMMAND=$GIT_SSH_COMMAND" >> "$GITHUB_ENV"
-          git config --global core.longpaths true
-          git config --global url.git@github.com:HU-JIAXUAN/Codex-Skills.git.insteadOf https://github.com/HU-JIAXUAN/Codex-Skills.git
-          git submodule update --init --recursive --depth 1 --jobs 6 &
-          checkout_pid=$!
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            wait "$checkout_pid"
-            exit
-          fi
-          compile_status=0
-          go build ./internal/cli || compile_status=$?
-          wait "$checkout_pid"
-          if ((compile_status != 0)); then exit "$compile_status"; fi
-          # Stamp the executable only after all pinned checkouts are in place.
-          go build -o bin/aicoding.exe ./cmd/aicoding
+          if ($env:GITHUB_EVENT_NAME -ne 'schedule') {
+            go build -o bin/aicoding.exe ./cmd/aicoding
+          }
 
       - name: AiCoding Full profile
         if: github.event_name == 'push' || github.event_name == 'pull_request'
