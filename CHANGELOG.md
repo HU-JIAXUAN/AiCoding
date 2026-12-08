@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **feat(skills)**：`full` 配置从 Codex-Skills 提交 `d995a11` 注册独立需求发现技能，调用名为 `$dfe`。 / Register the standalone DFE requirements discovery skill in the full runtime profile.
+
 - **perf(ci)**：Full 和手动 Release 完成递归检出后只构建一次 CLI。每周 Go 审计只检出主仓和固定版本的 Skills，部署密钥仅用于检出 Skills。 / Build the CLI once for Full and Release, limit the weekly checkout to its inputs, and scope the deploy key to the private checkout.
 
 - **fix(plugin)**：AiCoding 插件跟随 Codex-Skills 提交 `454b191`。更新命令将旧安装迁移到 Codex 的 `local` 目录，按源码提交和内容摘要检查安装结果。 / Follow the pinned Codex-Skills commit and migrate existing installs to the unversioned Codex cache slot.
