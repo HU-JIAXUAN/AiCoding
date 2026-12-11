@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **build(skills)**：将 Codex-Skills 依赖固定到 `26d3c5e`，`full` 配置同步 Matt Pocock Skills `v1.3.2` 的 27 个正式技能，新增 `implement-spec`、`pr`、`retro`，移除 `resolving-merge-conflicts` 的注册和运行入口。 / Pin Codex-Skills to 26d3c5e and align the full profile with all 27 promoted Matt Pocock Skills in v1.3.2, adding implement-spec, pr and retro and retiring resolving-merge-conflicts.
+
 - **feat(skills)**：`full` 配置从 Codex-Skills 提交 `d995a11` 注册独立需求发现技能，调用名为 `$dfe`。 / Register the standalone DFE requirements discovery skill in the full runtime profile.
 
 - **perf(ci)**：Full 和手动 Release 完成递归检出后只构建一次 CLI。每周 Go 审计只检出主仓和固定版本的 Skills，部署密钥仅用于检出 Skills。 / Build the CLI once for Full and Release, limit the weekly checkout to its inputs, and scope the deploy key to the private checkout.
